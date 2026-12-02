@@ -83,6 +83,8 @@
     loadMeshInput: document.getElementById("loadMeshInput"),
     scaleRef: document.getElementById("scaleRef"),
     relax: document.getElementById("relax"),
+    meshGeneratePlot: document.getElementById("meshGeneratePlot"),
+    meshPreplot: document.getElementById("meshPreplot"),
     previewMesh: document.getElementById("previewMesh"),
     saveMeshInput: document.getElementById("saveMeshInput"),
     generateMesh: document.getElementById("generateMesh"),
@@ -1849,8 +1851,15 @@
           <label>${highName} stretch<input id="${axis}RightStretch" type="number" min="0" step="1"></label>
           <label>${lowName} length<input id="${axis}LeftLayerLength" type="number" min="0" step="0.01"></label>
           <label>${highName} length<input id="${axis}RightLayerLength" type="number" min="0" step="0.01"></label>
-          <label>Ratio<input id="${axis}Ratio" type="number" min="0.0001" step="0.01"></label>
         </div>
+        <details>
+          <summary>Stretching ratios</summary>
+          <div class="grid two">
+            <label>${lowName} ratio<input id="${axis}LeftRatio" type="number" min="0.0001" step="0.01"></label>
+            <label>${highName} ratio<input id="${axis}RightRatio" type="number" min="0.0001" step="0.01"></label>
+          </div>
+        </details>
+
       </section>
     `).join("");
     el.meshAxes.querySelectorAll("input").forEach((input) => input.addEventListener("input", previewMeshFromControls));
@@ -1869,6 +1878,8 @@
     const zStart = start.z;
     el.scaleRef.value = p.scale_ref ?? 1;
     el.relax.value = p.relax ?? 0.001;
+    el.meshGeneratePlot.checked = p.flag_plot ?? true;
+    el.meshPreplot.checked = p.flag_preplot ?? true;
     fillAxis("x", {
       start: xStart,
       denseStart: xStart + (p.x_center_dense ?? 12) - 0.5 * (p.Lx_dense ?? 8),
@@ -1881,7 +1892,8 @@
       rightStretch: p.n_right_stretch ?? 16,
       leftLayerLength: p.len_left ?? 1,
       rightLayerLength: p.len_right ?? 1,
-      ratio: p.r_left ?? p.r_right ?? 1.08,
+      leftRatio: p.r_left ?? 0.9,
+      rightRatio: p.r_right ?? 0.6,
     });
     fillAxis("y", {
       start: yStart,
@@ -1895,7 +1907,8 @@
       rightStretch: p.n_top_stretch ?? 16,
       leftLayerLength: p.len_bottom ?? 1,
       rightLayerLength: p.len_top ?? 1,
-      ratio: p.r_bottom ?? p.r_top ?? 1.06,
+      leftRatio: p.r_bottom ?? 0.9,
+      rightRatio: p.r_top ?? 0.9,
     });
     fillAxis("z", {
       start: zStart,
@@ -1909,7 +1922,8 @@
       rightStretch: p.n_back_stretch ?? 0,
       leftLayerLength: p.len_front ?? 0,
       rightLayerLength: p.len_back ?? 0,
-      ratio: p.r_front ?? p.r_back ?? 1,
+      leftRatio: p.r_front ?? 0.65,
+      rightRatio: p.r_back ?? 0.65,
     });
     state.meshPreviewSuspended = false;
   }
@@ -1927,7 +1941,8 @@
       RightStretch: values.rightStretch,
       LeftLayerLength: values.leftLayerLength,
       RightLayerLength: values.rightLayerLength,
-      Ratio: values.ratio,
+      LeftRatio: values.leftRatio,
+      RightRatio: values.rightRatio,
     };
     Object.entries(map).forEach(([suffix, value]) => {
       const input = document.getElementById(axis + suffix);
@@ -1974,15 +1989,15 @@
       n_front_uniform: z.leftUniform,
       n_back_uniform: z.rightUniform,
       n_back_stretch: z.rightStretch,
-      r_left: x.ratio,
-      r_right: x.ratio,
-      r_bottom: y.ratio,
-      r_top: y.ratio,
-      r_front: z.ratio,
-      r_back: z.ratio,
+      r_left: x.leftRatio,
+      r_right: x.rightRatio,
+      r_bottom: y.leftRatio,
+      r_top: y.rightRatio,
+      r_front: z.leftRatio,
+      r_back: z.rightRatio,
       relax: numValue(el.relax, 0.001),
-      flag_plot: false,
-      flag_preplot: false,
+      flag_plot: el.meshGeneratePlot.checked,
+      flag_preplot: el.meshPreplot.checked,
     };
     if (!(params.scale_ref > 0)) throw new Error("Primary length scale must be positive");
     for (const key of ["Lx", "Ly", "Lz", "x_center_dense", "y_center_dense", "z_center_dense", "Lx_dense", "Ly_dense", "Lz_dense", "len_left", "len_right", "len_bottom", "len_top", "len_front", "len_back"]) params[key] /= params.scale_ref;
@@ -2002,7 +2017,8 @@
       rightStretch: intId(axis + "RightStretch"),
       leftLayerLength: numId(axis + "LeftLayerLength"),
       rightLayerLength: numId(axis + "RightLayerLength"),
-      ratio: Math.max(1e-8, numId(axis + "Ratio")),
+      leftRatio: Math.max(1e-8, numId(axis + "LeftRatio")),
+      rightRatio: Math.max(1e-8, numId(axis + "RightRatio")),
     };
   }
 
@@ -2083,12 +2099,12 @@
       len_top: 1,
       len_front: 0,
       len_back: 0,
-      r_left: 1.08,
-      r_right: 1.08,
-      r_bottom: 1.06,
-      r_top: 1.06,
-      r_front: 1,
-      r_back: 1,
+      r_left: 0.9,
+      r_right: 0.6,
+      r_bottom: 0.9,
+      r_top: 0.9,
+      r_front: 0.65,
+      r_back: 0.65,
     };
   }
 

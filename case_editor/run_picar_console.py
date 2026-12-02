@@ -1514,15 +1514,15 @@ def _default_mesh_params() -> dict[str, object]:
         "n_front_uniform": 0,
         "n_back_uniform": 0,
         "n_back_stretch": 0,
-        "r_left": 1.08,
-        "r_right": 1.08,
-        "r_bottom": 1.06,
-        "r_top": 1.06,
-        "r_front": 1.0,
-        "r_back": 1.0,
+        "r_left": 0.9,
+        "r_right": 0.6,
+        "r_bottom": 0.9,
+        "r_top": 0.9,
+        "r_front": 0.65,
+        "r_back": 0.65,
         "relax": 0.001,
-        "flag_plot": False,
-        "flag_preplot": False,
+        "flag_plot": True,
+        "flag_preplot": True,
     }
 
 

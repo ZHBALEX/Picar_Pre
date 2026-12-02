@@ -41,7 +41,7 @@ for (const file of ["case_editor/console/app.js", "mesh/editor/app.js"]) {
 test("console: scaled input fills physical controls and serializes back", () => {
   const controls = {};
   const context = loadFunctions("case_editor/console/app.js", ["fillMeshControls", "readMeshParams"], {
-    state: {}, el: { scaleRef: {}, relax: {} },
+    state: {}, el: { scaleRef: {}, relax: {}, meshGeneratePlot: {}, meshPreplot: {} },
     previewStarts: () => ({ x: -3, y: 4, z: 1.5 }),
     fillAxis: (axis, cfg) => { controls[axis] = cfg; },
     readAxisControls: axis => controls[axis],
@@ -68,7 +68,7 @@ test("console: grid-file import recovers layers and previews the same coordinate
   const controls = {};
   const context = loadFunctions("case_editor/console/app.js", ["inferDenseRange", "axisParamsFromValues", "defaultMeshParams", "paramsFromCurrentGrid", "fillMeshControls", "makeAxisNodesFromControls", "uniformSizes", "smoothStretchSizes", "splitLayerLengths"], {
     DENSE_UNIFORM_RATIO: 1.05, DENSE_SPACING_TOLERANCE: 1e-9,
-    state: { mesh }, el: { scaleRef: {}, relax: {} },
+    state: { mesh }, el: { scaleRef: {}, relax: {}, meshGeneratePlot: {}, meshPreplot: {} },
     previewStarts: () => ({ x: 0, y: 0, z: 0 }),
     fillAxis: (axis, cfg) => { controls[axis] = cfg; },
     readAxisControls: axis => controls[axis],

@@ -1,7 +1,7 @@
 (function () {
   const axes = ["x", "y", "z"];
   const ids = [
-    "scaleRef", "relax", "method", "priority", "maxChange", "searchWindow",
+    "scaleRef", "relax", "generatePlot", "preplot", "method", "priority", "maxChange", "searchWindow",
     "optimizeCounts", "confirmInput", "downloadInput", "copyInput",
     "stats", "qualityTable", "inputPreview", "gridCanvas", "statusText",
   ];
@@ -43,6 +43,8 @@
     return {
       scaleRef: num("scaleRef"),
       relax: num("relax"),
+      generatePlot: el.generatePlot.checked,
+      preplot: el.preplot.checked,
       method: el.method.value,
       priority: el.priority.value,
       maxChange: num("maxChange"),
@@ -163,8 +165,8 @@
       r_front: z.leftRatio,
       r_back: z.rightRatio,
       relax: design.relax,
-      flag_plot: false,
-      flag_preplot: false,
+      flag_plot: design.generatePlot,
+      flag_preplot: design.preplot,
     };
   }
 
