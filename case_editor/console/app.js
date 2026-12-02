@@ -5,7 +5,7 @@
   const MAX_GRID_LINES = 48;
   const MAX_DRAWN_PROBES = 6000;
   const DENSE_UNIFORM_RATIO = 1.05;
-  const DENSE_SPACING_TOLERANCE = 0.02;
+  const DENSE_SPACING_TOLERANCE = 1e-9;
   const AMR_COLORS = ["#d62828", "#2f80ed", "#f59f00", "#7b2cbf", "#2b9348", "#d9480f"];
   const MESH_INPUT_FIELDS = [
     ["scale_ref", "float"], ["Lx", "float"], ["Ly", "float"], ["Lz", "float"],
@@ -1727,23 +1727,23 @@
       Ny_dense: y.denseCount,
       Nz_dense: z ? z.denseCount : 0,
       n_left_stretch: x.leftStretch,
-      n_left_uniform: 0,
-      n_right_uniform: 0,
+      n_left_uniform: x.leftUniform,
+      n_right_uniform: x.rightUniform,
       n_right_stretch: x.rightStretch,
       n_bottom_stretch: y.leftStretch,
-      n_bottom_uniform: 0,
-      n_top_uniform: 0,
+      n_bottom_uniform: y.leftUniform,
+      n_top_uniform: y.rightUniform,
       n_top_stretch: y.rightStretch,
       n_front_stretch: z ? z.leftStretch : 0,
-      n_front_uniform: 0,
-      n_back_uniform: 0,
+      n_front_uniform: z ? z.leftUniform : 0,
+      n_back_uniform: z ? z.rightUniform : 0,
       n_back_stretch: z ? z.rightStretch : 0,
-      len_left: 0,
-      len_right: 0,
-      len_bottom: 0,
-      len_top: 0,
-      len_front: 0,
-      len_back: 0,
+      len_left: x.leftLength,
+      len_right: x.rightLength,
+      len_bottom: y.leftLength,
+      len_top: y.rightLength,
+      len_front: z ? z.leftLength : 0,
+      len_back: z ? z.rightLength : 0,
     };
   }
 
@@ -1764,13 +1764,34 @@
       else if (b <= range[0] + 1e-10) leftStretch += 1;
       else if (a >= range[1] - 1e-10) rightStretch += 1;
     }
+    let leftUniform = 0;
+    let rightUniform = 0;
+    if (leftStretch >= 2) {
+      const delta = spacing[leftStretch - 1];
+      const tolerance = Math.max(2e-8, delta * DENSE_SPACING_TOLERANCE);
+      let i = leftStretch - 1;
+      while (i >= 0 && Math.abs(spacing[i] - delta) <= tolerance) i -= 1;
+      if (leftStretch - i - 1 >= 2) leftUniform = leftStretch - i - 1;
+    }
+    const denseEnd = leftStretch + denseCount;
+    if (rightStretch >= 2) {
+      const delta = spacing[denseEnd];
+      const tolerance = Math.max(2e-8, delta * DENSE_SPACING_TOLERANCE);
+      let i = denseEnd;
+      while (i < spacing.length && Math.abs(spacing[i] - delta) <= tolerance) i += 1;
+      if (i - denseEnd >= 2) rightUniform = i - denseEnd;
+    }
     return {
+      leftUniform,
+      rightUniform,
+      leftLength: values[leftStretch] - values[leftStretch - leftUniform],
+      rightLength: values[denseEnd + rightUniform] - values[denseEnd],
       length,
       center: 0.5 * (range[0] + range[1]) - start,
       denseLength: Math.max(0, range[1] - range[0]),
       denseCount,
-      leftStretch,
-      rightStretch,
+      leftStretch: leftStretch - leftUniform,
+      rightStretch: rightStretch - rightUniform,
     };
   }
 
@@ -1837,7 +1858,11 @@
 
   function fillMeshControls(params) {
     state.meshPreviewSuspended = true;
-    const p = params || {};
+    const p = { ...(params || {}) };
+    const scale = Number(p.scale_ref ?? 1);
+    for (const key of ["Lx", "Ly", "Lz", "x_center_dense", "y_center_dense", "z_center_dense", "Lx_dense", "Ly_dense", "Lz_dense", "len_left", "len_right", "len_bottom", "len_top", "len_front", "len_back"]) {
+      if (p[key] !== undefined) p[key] *= scale;
+    }
     const start = previewStarts();
     const xStart = start.x;
     const yStart = start.y;
@@ -1917,7 +1942,7 @@
     validateAxisControls("x", x);
     validateAxisControls("y", y);
     if (z.end > z.start || z.denseCount > 0) validateAxisControls("z", z, true);
-    return {
+    const params = {
       scale_ref: numValue(el.scaleRef, 1),
       Lx: x.end - x.start,
       Ly: y.end - y.start,
@@ -1959,6 +1984,9 @@
       flag_plot: false,
       flag_preplot: false,
     };
+    if (!(params.scale_ref > 0)) throw new Error("Primary length scale must be positive");
+    for (const key of ["Lx", "Ly", "Lz", "x_center_dense", "y_center_dense", "z_center_dense", "Lx_dense", "Ly_dense", "Lz_dense", "len_left", "len_right", "len_bottom", "len_top", "len_front", "len_back"]) params[key] /= params.scale_ref;
+    return params;
   }
 
   function readAxisControls(axis) {
@@ -2067,24 +2095,35 @@
   function makeAxisNodesFromControls(axis) {
     const cfg = readAxisControls(axis);
     if (cfg.end <= cfg.start) return Float64Array.from([cfg.start, cfg.end]);
+    const [leftUniformLength, leftStretchLength] = splitLayerLengths(cfg.denseStart - cfg.start, cfg.leftLayerLength, cfg.leftUniform, cfg.leftStretch);
+    const [rightUniformLength, rightStretchLength] = splitLayerLengths(cfg.end - cfg.denseEnd, cfg.rightLayerLength, cfg.rightUniform, cfg.rightStretch);
     const denseSizes = uniformSizes(Math.max(0, cfg.denseEnd - cfg.denseStart), cfg.denseCount);
-    const leftUniformSizes = uniformSizes(Math.max(0, cfg.leftLayerLength), cfg.leftUniform);
-    const rightUniformSizes = uniformSizes(Math.max(0, cfg.rightLayerLength), cfg.rightUniform);
+    const leftUniformSizes = uniformSizes(leftUniformLength, cfg.leftUniform);
+    const rightUniformSizes = uniformSizes(rightUniformLength, cfg.rightUniform);
     const denseSpacing = denseSizes.length ? denseSizes[0] : 0;
     const leftAdjacent = leftUniformSizes.length ? leftUniformSizes[0] : denseSpacing;
     const rightAdjacent = rightUniformSizes.length ? rightUniformSizes[0] : denseSpacing;
     const sizes = [
-      ...smoothStretchSizes(Math.max(0, cfg.denseStart - cfg.start - cfg.leftLayerLength), cfg.leftStretch, leftAdjacent, "left"),
+      ...smoothStretchSizes(leftStretchLength, cfg.leftStretch, leftAdjacent, "left"),
       ...leftUniformSizes,
       ...denseSizes,
       ...rightUniformSizes,
-      ...smoothStretchSizes(Math.max(0, cfg.end - cfg.denseEnd - cfg.rightLayerLength), cfg.rightStretch, rightAdjacent, "right"),
+      ...smoothStretchSizes(rightStretchLength, cfg.rightStretch, rightAdjacent, "right"),
     ];
     const nodes = [cfg.start];
     sizes.forEach((size) => nodes.push(nodes[nodes.length - 1] + size));
     if (nodes.length === 1) nodes.push(cfg.end);
     nodes[nodes.length - 1] = cfg.end;
     return Float64Array.from(nodes);
+  }
+
+  function splitLayerLengths(total, hint, uniformCount, stretchCount) {
+    if (total <= 0) return [0, 0];
+    if (uniformCount <= 0) return [0, total];
+    if (stretchCount <= 0) return [total, 0];
+    if (hint >= total) throw new Error("Uniform layer leaves no room for stretched intervals");
+    const uniform = hint > 0 ? hint : total * uniformCount / (uniformCount + stretchCount);
+    return [uniform, total - uniform];
   }
 
   function uniformSizes(length, count) {
@@ -2094,7 +2133,7 @@
 
   function smoothStretchSizes(length, count, adjacentSize, side) {
     if (count <= 0 || length <= 0) return [];
-    if (adjacentSize <= 0 || length <= adjacentSize * count) return uniformSizes(length, count);
+    if (adjacentSize <= 0) return uniformSizes(length, count);
     const makeSizes = (growth) => {
       const sizes = [];
       let previous = adjacentSize;
@@ -2106,9 +2145,14 @@
       }
       return sizes;
     };
-    let lo = 0;
+    let lo = side === "left" ? 0 : -1 / count;
     let hi = side === "left" ? (1 - 1e-14) / count : 1;
     const sum = (items) => items.reduce((acc, value) => acc + value, 0);
+    if (side === "left" && length < adjacentSize * count) {
+      lo = -1;
+      while (sum(makeSizes(lo)) > length) lo *= 2;
+    }
+    if (side === "right" && sum(makeSizes(lo)) > length) throw new Error("Right stretch cannot close with positive intervals");
     while (side === "right" && sum(makeSizes(hi)) < length) hi *= 2;
     for (let iter = 0; iter < 100; iter += 1) {
       const mid = 0.5 * (lo + hi);
@@ -3149,7 +3193,7 @@
     const minSpacing = Math.min(...spacing);
     const maxSpacing = Math.max(...spacing);
     if (maxSpacing / minSpacing <= DENSE_UNIFORM_RATIO) return [values[0], values[values.length - 1]];
-    const threshold = minSpacing * (1 + DENSE_SPACING_TOLERANCE);
+    const threshold = minSpacing + Math.max(2e-8, minSpacing * DENSE_SPACING_TOLERANCE);
     let bestStart = 0;
     let bestEnd = 0;
     let start = -1;
@@ -3157,7 +3201,7 @@
       const isDense = values[i + 1] - values[i] <= threshold;
       if (isDense && start < 0) start = i;
       if ((!isDense || i === values.length - 2) && start >= 0) {
-        const end = isDense && i === values.length - 2 ? i + 1 : i;
+        const end = isDense && i === values.length - 2 ? i : i - 1;
         if (end - start > bestEnd - bestStart) {
           bestStart = start;
           bestEnd = end;

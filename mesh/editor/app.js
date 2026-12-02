@@ -323,10 +323,8 @@
   function makeAxisNodes(cfg) {
     const leftTotal = cfg.denseStart - cfg.start;
     const rightTotal = cfg.end - cfg.denseEnd;
-    const leftUniformLength = Math.min(cfg.leftLayerLength, Math.max(0, leftTotal));
-    const rightUniformLength = Math.min(cfg.rightLayerLength, Math.max(0, rightTotal));
-    const leftStretchLength = Math.max(0, leftTotal - leftUniformLength);
-    const rightStretchLength = Math.max(0, rightTotal - rightUniformLength);
+    const [leftUniformLength, leftStretchLength] = splitLayerLengths(leftTotal, cfg.leftLayerLength, cfg.leftUniform, cfg.leftStretch);
+    const [rightUniformLength, rightStretchLength] = splitLayerLengths(rightTotal, cfg.rightLayerLength, cfg.rightUniform, cfg.rightStretch);
     const denseSizes = uniformSizes(cfg.denseEnd - cfg.denseStart, cfg.denseCount);
     const leftUniformSizes = uniformSizes(leftUniformLength, cfg.leftUniform);
     const rightUniformSizes = uniformSizes(rightUniformLength, cfg.rightUniform);
@@ -346,6 +344,15 @@
     return nodes;
   }
 
+  function splitLayerLengths(total, hint, uniformCount, stretchCount) {
+    if (total <= 0) return [0, 0];
+    if (uniformCount <= 0) return [0, total];
+    if (stretchCount <= 0) return [total, 0];
+    if (hint >= total) throw new Error("Uniform layer leaves no room for stretched intervals");
+    const uniform = hint > 0 ? hint : total * uniformCount / (uniformCount + stretchCount);
+    return [uniform, total - uniform];
+  }
+
   function uniformSizes(length, count) {
     if (count <= 0 || length <= 0) return [];
     return Array(count).fill(length / count);
@@ -353,7 +360,7 @@
 
   function smoothStretchSizes(length, count, adjacentSize, side) {
     if (count <= 0 || length <= 0) return [];
-    if (adjacentSize <= 0 || length <= adjacentSize * count) return uniformSizes(length, count);
+    if (adjacentSize <= 0) return uniformSizes(length, count);
     const makeSizes = (growth) => {
       const sizes = [];
       let previous = adjacentSize;
@@ -365,9 +372,14 @@
       }
       return sizes;
     };
-    let lo = 0;
+    let lo = side === "left" ? 0 : -1 / count;
     let hi = side === "left" ? (1 - 1e-14) / count : 1;
     const sum = (items) => items.reduce((acc, value) => acc + value, 0);
+    if (side === "left" && length < adjacentSize * count) {
+      lo = -1;
+      while (sum(makeSizes(lo)) > length) lo *= 2;
+    }
+    if (side === "right" && sum(makeSizes(lo)) > length) throw new Error("Right stretch cannot close with positive intervals");
     while (side === "right" && sum(makeSizes(hi)) < length) hi *= 2;
     for (let iter = 0; iter < 100; iter += 1) {
       const mid = 0.5 * (lo + hi);

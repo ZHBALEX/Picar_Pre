@@ -42,7 +42,7 @@ from motion.visualize import motion_envelope_frame_indices, motion_points_for_fr
 STATIC_DIR = Path(__file__).resolve().parent / "console"
 CONSOLE_API_VERSION = "geometry-metrics1"
 DENSE_UNIFORM_RATIO = 1.05
-DENSE_SPACING_TOLERANCE = 0.02
+DENSE_SPACING_TOLERANCE = 1e-9
 DEFAULT_MESH_INPUT_NAME = "mesh_input_twolayers.dat"
 MESH_INPUT_CANDIDATES = (
     "mesh_input_twolayers.dat",
@@ -1317,6 +1317,26 @@ def _mesh_input_payload(case_dir: Path) -> dict[str, object]:
     input_path = case_dir / DEFAULT_MESH_INPUT_NAME
     if (case_dir / "xgrid.dat").exists() and (case_dir / "ygrid.dat").exists():
         mesh = read_mesh(case_dir, require_z=False)
+        # Retain both semi-dense layers only when the input reproduces the grids.
+        # Unrelated or stale input must not override the actual case coordinates.
+        for candidate in _mesh_input_paths(case_dir):
+            if not candidate.exists():
+                continue
+            try:
+                params = read_mesh_input(candidate)
+                generated = generate_mesh(params)
+                matches = True
+                for actual, expected in zip((mesh.x, mesh.y, mesh.z), (generated.x, generated.y, generated.z)):
+                    if actual is None or expected is None:
+                        matches = matches and actual is expected
+                    else:
+                        matches = matches and actual.count == expected.count and np.allclose(
+                            actual.values - actual.values[0], expected.values, rtol=0.0, atol=2e-8
+                        )
+                if matches:
+                    return {"ok": True, "path": str(candidate), "params": _json_ready(params), "source": candidate.name}
+            except (ValueError, KeyError, OSError):
+                continue
         params = _params_from_existing_mesh(mesh)
         return {"ok": True, "path": str(input_path), "params": _json_ready(params), "source": "inferred-grid"}
     for candidate in _mesh_input_paths(case_dir):
@@ -1365,23 +1385,23 @@ def _params_from_existing_mesh(mesh) -> dict[str, object]:
             "Ny_dense": y_axis["dense_count"],
             "Nz_dense": z_axis["dense_count"] if z_axis is not None else 0,
             "n_left_stretch": x_axis["left_stretch"],
-            "n_left_uniform": 0,
-            "n_right_uniform": 0,
+            "n_left_uniform": x_axis.get("left_uniform", 0),
+            "n_right_uniform": x_axis.get("right_uniform", 0),
             "n_right_stretch": x_axis["right_stretch"],
             "n_bottom_stretch": y_axis["left_stretch"],
-            "n_bottom_uniform": 0,
-            "n_top_uniform": 0,
+            "n_bottom_uniform": y_axis.get("left_uniform", 0),
+            "n_top_uniform": y_axis.get("right_uniform", 0),
             "n_top_stretch": y_axis["right_stretch"],
             "n_front_stretch": z_axis["left_stretch"] if z_axis is not None else 0,
-            "n_front_uniform": 0,
-            "n_back_uniform": 0,
+            "n_front_uniform": z_axis.get("left_uniform", 0) if z_axis is not None else 0,
+            "n_back_uniform": z_axis.get("right_uniform", 0) if z_axis is not None else 0,
             "n_back_stretch": z_axis["right_stretch"] if z_axis is not None else 0,
-            "len_left": 0.0,
-            "len_right": 0.0,
-            "len_bottom": 0.0,
-            "len_top": 0.0,
-            "len_front": 0.0,
-            "len_back": 0.0,
+            "len_left": x_axis.get("left_length", 0),
+            "len_right": x_axis.get("right_length", 0),
+            "len_bottom": y_axis.get("left_length", 0),
+            "len_top": y_axis.get("right_length", 0),
+            "len_front": z_axis.get("left_length", 0) if z_axis is not None else 0,
+            "len_back": z_axis.get("right_length", 0) if z_axis is not None else 0,
         }
     )
     return params
@@ -1409,7 +1429,8 @@ def _axis_params_from_grid(values) -> dict[str, float | int]:
             "right_stretch": 0,
         }
 
-    threshold = min_spacing * (1.0 + DENSE_SPACING_TOLERANCE)
+    # Two rounded coordinate differences can differ by up to 2e-8.
+    threshold = min_spacing + max(2e-8, min_spacing * DENSE_SPACING_TOLERANCE)
     best_start = 0
     best_end = 0
     run_start = -1
@@ -1424,14 +1445,39 @@ def _axis_params_from_grid(values) -> dict[str, float | int]:
                 best_end = run_end
             run_start = -1
 
+    # Recover the constant-spacing semi-dense bands adjacent to the dense band.
+    # A single cell is ambiguous and remains part of the stretched region.
+    left_uniform = 0
+    right_uniform = 0
+    if best_start >= 2:
+        delta = spacing[best_start - 1]
+        tolerance = max(2e-8, delta * DENSE_SPACING_TOLERANCE)
+        i = best_start - 1
+        while i >= 0 and abs(spacing[i] - delta) <= tolerance:
+            i -= 1
+        if best_start - i - 1 >= 2:
+            left_uniform = best_start - i - 1
+    if len(spacing) - best_end - 1 >= 2:
+        delta = spacing[best_end + 1]
+        tolerance = max(2e-8, delta * DENSE_SPACING_TOLERANCE)
+        i = best_end + 1
+        while i < len(spacing) and abs(spacing[i] - delta) <= tolerance:
+            i += 1
+        if i - best_end - 1 >= 2:
+            right_uniform = i - best_end - 1
+
     dense_start = float(values[best_start])
     dense_end = float(values[min(best_end + 1, len(values) - 1)])
     return {
         "center": 0.5 * (dense_start + dense_end) - start,
         "dense_length": max(0.0, dense_end - dense_start),
         "dense_count": max(1, best_end - best_start + 1),
-        "left_stretch": best_start,
-        "right_stretch": max(0, len(spacing) - best_end - 1),
+        "left_stretch": best_start - left_uniform,
+        "left_uniform": left_uniform,
+        "right_uniform": right_uniform,
+        "left_length": float(values[best_start] - values[best_start - left_uniform]),
+        "right_length": float(values[best_end + 1 + right_uniform] - values[best_end + 1]),
+        "right_stretch": max(0, len(spacing) - best_end - 1 - right_uniform),
     }
 
 
@@ -1485,7 +1531,7 @@ def _mesh_dense_box(case_dir: Path) -> dict[str, float] | None:
     if (case_dir / "xgrid.dat").exists() and (case_dir / "ygrid.dat").exists():
         try:
             mesh = read_mesh(case_dir, require_z=False)
-            params = _params_from_existing_mesh(mesh)
+            params = _mesh_input_payload(case_dir)["params"]
         except Exception:
             params = None
     else:
@@ -1504,13 +1550,14 @@ def _mesh_dense_box(case_dir: Path) -> dict[str, float] | None:
     x_start = float(mesh.x.values[0]) if mesh is not None else 0.0
     y_start = float(mesh.y.values[0]) if mesh is not None else 0.0
     z_start = float(mesh.z.values[0]) if mesh is not None and mesh.z is not None and mesh.z.count > 1 else 0.0
-    x0 = x_start + float(params["x_center_dense"]) - 0.5 * float(params["Lx_dense"])
-    x1 = x_start + float(params["x_center_dense"]) + 0.5 * float(params["Lx_dense"])
-    y0 = y_start + float(params["y_center_dense"]) - 0.5 * float(params["Ly_dense"])
-    y1 = y_start + float(params["y_center_dense"]) + 0.5 * float(params["Ly_dense"])
+    scale = float(params.get("scale_ref", 1.0))
+    x0 = x_start + scale * (float(params["x_center_dense"]) - 0.5 * float(params["Lx_dense"]))
+    x1 = x_start + scale * (float(params["x_center_dense"]) + 0.5 * float(params["Lx_dense"]))
+    y0 = y_start + scale * (float(params["y_center_dense"]) - 0.5 * float(params["Ly_dense"]))
+    y1 = y_start + scale * (float(params["y_center_dense"]) + 0.5 * float(params["Ly_dense"]))
     if "z_center_dense" in params and float(params.get("Lz_dense", 0.0)) > 0.0:
-        z0 = z_start + float(params["z_center_dense"]) - 0.5 * float(params["Lz_dense"])
-        z1 = z_start + float(params["z_center_dense"]) + 0.5 * float(params["Lz_dense"])
+        z0 = z_start + scale * (float(params["z_center_dense"]) - 0.5 * float(params["Lz_dense"]))
+        z1 = z_start + scale * (float(params["z_center_dense"]) + 0.5 * float(params["Lz_dense"]))
     else:
         z0 = 0.0
         z1 = 0.0

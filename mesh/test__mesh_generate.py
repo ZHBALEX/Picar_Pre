@@ -11,6 +11,80 @@ from mesh.io import read_mesh, validate_mesh, write_mesh
 from mesh.optimization import optimize_mesh_params, preferred_count_near
 
 
+REFERENCE_DIR = Path(__file__).parent / "tests" / "fixtures" / "jackfish_twolayers"
+
+
+def test_jackfish_reference_coordinates() -> None:
+    from mesh.generation import generate_mesh_from_input
+
+    actual = generate_mesh_from_input(REFERENCE_DIR / "input_mesh_twolayers.dat")
+    reference = read_mesh(REFERENCE_DIR)
+    assert actual.counts == (385, 129, 161)
+    for name in "xyz":
+        np.testing.assert_allclose(getattr(actual, name).values, getattr(reference, name).values, rtol=0, atol=5e-12)
+
+
+def test_reference_scale_and_console_roundtrip(tmp_path: Path) -> None:
+    from case_editor.run_picar_console import _handle_post_api, _mesh_input_payload, _mesh_dense_box
+    from mesh.io import read_mesh_input
+
+    params = read_mesh_input(REFERENCE_DIR / "input_mesh_twolayers.dat")
+    params["scale_ref"] = 2.0
+    payload = {"params": params, "origin": {"x": -3.0, "y": 4.0, "z": 1.5}}
+    preview = _handle_post_api("/api/mesh/preview", payload, tmp_path)
+    _handle_post_api("/api/mesh/generate", payload, tmp_path)
+    loaded = _mesh_input_payload(tmp_path)
+    assert loaded["source"] == "mesh_input_twolayers.dat"
+    assert loaded["params"] == params
+    box = _mesh_dense_box(tmp_path)
+    assert np.isclose(box["x0"], -3 + 2 * (7.5 - 1.06 / 2))
+    assert np.isclose(box["x1"], -3 + 2 * (7.5 + 1.06 / 2))
+    written = read_mesh(tmp_path)
+    reference = read_mesh(REFERENCE_DIR)
+    for name in "xyz":
+        expected = 2 * getattr(reference, name).values + payload["origin"][name]
+        np.testing.assert_allclose(getattr(written, name).values, expected, rtol=0, atol=1e-11)
+        np.testing.assert_allclose(preview["mesh"][name], expected, rtol=0, atol=1e-11)
+    # A stale input must not override the grids.
+    params["Lx_dense"] *= 1.1
+    from mesh.io import write_mesh_input
+    write_mesh_input(tmp_path / "mesh_input_twolayers.dat", params)
+    assert _mesh_input_payload(tmp_path)["source"] == "inferred-grid"
+
+
+def test_stretch_supports_reference_contraction() -> None:
+    from mesh.generation import smooth_stretch_sizes
+
+    # Independent recurrence with prescribed negative growth and positive cells.
+    for side, growth in [("left", -0.1), ("right", -0.05)]:
+        previous = 0.2
+        sizes = []
+        for i in range(1, 6):
+            previous = previous / (1 - i * growth) if side == "left" else previous * (1 + i * growth)
+            sizes.append(previous)
+        expected = sizes[::-1] if side == "left" else sizes
+        np.testing.assert_allclose(smooth_stretch_sizes(sum(sizes), 5, 0.2, side), expected, rtol=0, atol=1e-14)
+
+
+def test_grid_only_loading_recovers_both_semidense_layers(tmp_path: Path) -> None:
+    import shutil
+    from case_editor.run_picar_console import _mesh_input_payload
+    from mesh.io import read_mesh_input
+
+    for axis in "xyz":
+        shutil.copyfile(REFERENCE_DIR / f"{axis}grid.dat", tmp_path / f"{axis}grid.dat")
+    loaded = _mesh_input_payload(tmp_path)
+    assert loaded["source"] == "inferred-grid"
+    expected = read_mesh_input(REFERENCE_DIR / "input_mesh_twolayers.dat")
+    for key, value in expected.items():
+        if key.startswith(("n_", "N", "L", "len_")) or key.endswith("_center_dense"):
+            np.testing.assert_allclose(loaded["params"][key], value, rtol=0, atol=1e-12, err_msg=key)
+    regenerated = generate_mesh(loaded["params"])
+    reference = read_mesh(tmp_path)
+    for axis in "xyz":
+        np.testing.assert_allclose(getattr(regenerated, axis).values, getattr(reference, axis).values, rtol=0, atol=5e-12)
+
+
 def sample_mesh_params() -> dict[str, object]:
     return {
         "scale_ref": 1.0,

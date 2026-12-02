@@ -1,0 +1,57 @@
+!-----------------------------------------------------------------------------------------------------------------
+1.0         ! primary length scale (d)
+12.0        !Length of x-axis
+5.0        !Length of y-axis
+5.0        !Length of z-axis
+!-----------------------------------------------------------------------------------------------------------------
+7.5         !Center of dense region on x
+2.5         !Center of dense region on y
+2.5         !Center of dense region on z
+!-----------------------------------------------------------------------------------------------------------------
+1.06         !Length of dense region in x
+0.38         !Length of dense region in y
+0.3        !Length of dense region in z
+!-----------------------------------------------------------------------------------------------------------------
+196         !Number of dense nodes in x
+96          !Number of dense nodes in y
+80         !Number of dense nodes in z
+!-----------------------------------------------------------------------------------------------------------------
+!The following block allows for the creation of a uniformly-spaced, semi-dense layer around the dense region
+!-----------------------------------------------------------------------------------------------------------------
+0.15 		!Length of layer left of dense region           
+0.8  		!Length of first layer right of dense
+0.04  		!Length of layer below dense
+0.04 		!Length of layer above dense
+0.16 		!Length of layer in front of dense
+0.16 		!Length of layer behind dense
+!-----------------------------------------------------------------------------------------------------------------
+19			!Number of stretched nodes left of dense
+16			!Number of nodes in left layer
+96			!Number of nodes in right layer
+57			!Number of stretched nodes right of dense
+!-----------------------------------------------------------------------------------------------------------------
+9			!Number of stretched nodes below dense
+8			!Number of nodes in bottom layer
+8			!Number of nodes in above layer
+7			!Number of stretched nodes above dense
+!-----------------------------------------------------------------------------------------------------------------
+17			!Number of stretched nodes in front of dense
+24			!Number of nodes in front layer
+24			!Number of nodes in back layer
+15			!Number of stretched nodes in back of dense
+!-----------------------------------------------------------------------------------------------------------------
+1.02		!Stretching ratio left of dense region
+1.01		!Stretching ratio right of dense region
+1.02		!Stretching ratio below dense region
+0.975		!Stretching ratio above dense region
+0.65		!Stretching ratio in front of dense region
+0.65		!Stretching ratio in back of dense region
+!-----------------------------------------------------------------------------------------------------------------
+0.001		!relax
+!-----------------------------------------------------------------------------------------------------------------
+T			!generate plot
+T			!preplot
+!-----------------------------------------------------------------------------------------------------------------
+
+
+!MEMO:If the grid has difficulty converging, try decreasing relax.  Standard value set at 0.001.

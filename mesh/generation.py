@@ -126,6 +126,9 @@ def make_axis_nodes(
 
 def generate_mesh(params: dict[str, object], repair_degenerate: bool = False) -> MeshConfig:
     """Generate x/y/z axes from a mesh-parameter dictionary."""
+    scale = float(params.get("scale_ref", 1.0))
+    if not np.isfinite(scale) or scale <= 0.0:
+        raise ValueError("Primary length scale must be finite and positive")
     x_axis = MeshAxis(
             "x",
             make_axis_nodes(
@@ -182,6 +185,9 @@ def generate_mesh(params: dict[str, object], repair_degenerate: bool = False) ->
                 repair_degenerate=repair_degenerate,
             ),
         )
+    for axis in (x_axis, y_axis, z_axis):
+        if axis is not None:
+            axis.values *= scale
     return MeshConfig(x=x_axis, y=y_axis, z=z_axis)
 
 
@@ -250,7 +256,9 @@ def smooth_stretch_sizes(length: float, count: int, adjacent_size: float, side: 
     adjacent_size = float(adjacent_size)
     if count <= 0 or length <= 0.0:
         return np.asarray([], dtype=float)
-    if adjacent_size <= 0.0 or length <= adjacent_size * count:
+    if side not in {"left", "right"}:
+        raise ValueError("side must be 'left' or 'right'")
+    if adjacent_size <= 0.0:
         return np.full(count, length / count, dtype=float)
 
     if side == "left":
@@ -264,7 +272,12 @@ def smooth_stretch_sizes(length: float, count: int, adjacent_size: float, side: 
                 sizes.append(previous)
             return np.asarray(sizes, dtype=float)
 
-        near_to_far = make_sizes(_bisect_growth(length, make_sizes, 0.0, hi))
+        lo = 0.0
+        if length < adjacent_size * count:
+            lo = -1.0
+            while float(np.sum(make_sizes(lo))) > length:
+                lo *= 2.0
+        near_to_far = make_sizes(_bisect_growth(length, make_sizes, lo, hi))
         return near_to_far[::-1]
 
     if side == "right":
@@ -278,9 +291,11 @@ def smooth_stretch_sizes(length: float, count: int, adjacent_size: float, side: 
             return np.asarray(sizes, dtype=float)
 
         hi = 1.0
+        if float(np.sum(make_sizes(-1.0 / count))) > length:
+            raise ValueError("Right stretch cannot close with positive intervals")
         while float(np.sum(make_sizes(hi))) < length:
             hi *= 2.0
-        return make_sizes(_bisect_growth(length, make_sizes, 0.0, hi))
+        return make_sizes(_bisect_growth(length, make_sizes, -1.0 / count, hi))
 
     raise ValueError("side must be 'left' or 'right'")
 

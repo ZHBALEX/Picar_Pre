@@ -117,6 +117,45 @@ The mesh generator treats `Nx_dense`, `n_left_stretch`, and related count fields
 as interval counts. The written grid file therefore has `total intervals + 1`
 coordinate nodes.
 
+## Reference two-layer compatibility
+
+Generation uses the original Fortran `makegrid` interval recurrence: moving
+outward, the left intervals divide by `1 - i*g` and the right intervals multiply
+by `1 + i*g`. A bounded bisection solves `g` to close each stretched layer at the
+boundary. This preserves the converged grid without the original million-step
+relaxation loop. The ratio and relaxation inputs are legacy iteration settings;
+they do not prescribe a fixed geometric ratio for the final grid. Positive-cell
+contraction is supported as well as expansion.
+
+`scale_ref` multiplies domain lengths, dense-region centers/lengths, and layer
+lengths, as in the reference generator. Console coordinates are physical values;
+loading and saving mesh input converts these values using the reference scale.
+The console's separate origin is applied after scaling.
+
+When both input and grids exist, the console retains the input's complete
+two-layer parameters only if regeneration matches all existing axes within
+2e-8 (allowing coordinate-file rounding). Otherwise the grids remain authoritative
+and parameters are inferred. This prevents loss of semi-dense layers during a
+load/generate round trip without accepting stale input. Grid-only inference uses
+a rounding-aware spacing tolerance instead of absorbing nearby stretched cells
+into the dense region. It also recovers constant-spacing semi-dense bands on
+both sides of the dense band, including their interval counts and lengths.
+Directory loading and browser grid-file import use the same inference rules.
+A one-cell semi-dense band cannot be distinguished from a stretched cell and
+remains classified as stretched. The original scale and iteration seed ratios
+cannot be recovered from coordinates alone; grid-only loading uses physical
+coordinates with scale 1 and default iteration settings.
+
+The jackfish reference fixture and tests compare every X/Y/Z coordinate. The
+original Fortran sources were also compiled and run independently at scales 1
+and 2; maximum coordinate differences were below 3e-13. Uniform/2D handling and
+validation remain supported extensions to the legacy generator.
+
+```powershell
+python -B -m pytest -p no:cacheprovider mesh/test__mesh_generate.py
+node --test mesh/test__mesh_preview.cjs
+```
+
 For multigrid performance, `inspect` reports how many times each dense and total
 interval count can be divided by 2, plus the final odd remainder. Smaller odd
 remainders are better; `1` is ideal.
