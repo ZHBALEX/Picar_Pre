@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from itertools import product
+import math
 
 
 AXIS_KEYS = {
@@ -82,6 +84,102 @@ def count_quality(count: int) -> CountQuality:
         raise ValueError("Count must be positive")
     factor_twos = (count & -count).bit_length() - 1
     return CountQuality(count=count, odd_remainder=count >> factor_twos, factor_twos=factor_twos)
+
+
+def autofill_axis_params(
+    params: dict[str, object],
+    axis: str,
+    ideal_delta: float,
+    max_dense_change: float = 0.05,
+    max_side_change: float = 0.25,
+    low_offset: int = 1,
+    high_offset: int = -1,
+) -> tuple[dict[str, object], dict[str, object]]:
+    """Fill one independent axis, preserving its dense start and target spacing.
+
+    Offsets apply only to stretched counts. Multigrid quality uses their base
+    counts (written count minus offset), and the actual total interval count.
+    Existing zero-count layers stay absent; semi-dense lengths stay fixed.
+    """
+    if axis not in AXIS_KEYS:
+        raise ValueError("Axis must be x, y, or z")
+    if not math.isfinite(ideal_delta) or ideal_delta <= 0:
+        raise ValueError("Target spacing must be finite and positive")
+    if not 0 <= max_dense_change <= 1 or not 0 <= max_side_change <= 1:
+        raise ValueError("Allowed changes must be between 0 and 100 percent")
+    if low_offset not in (-1, 0, 1) or high_offset != -low_offset:
+        raise ValueError("Offsets must be +1/-1, -1/+1, or 0/0")
+    keys = AXIS_KEYS[axis]
+    length = float(params[keys["dense_length"]])
+    start = float(params[keys["center"]]) - length / 2
+    if length <= 0:
+        raise ValueError(f"{axis}: dense length must be positive")
+    target = length / ideal_delta
+    dense_candidates = [n for n in preferred_count_candidates(math.ceil(target * (1 + max_dense_change)) + 1)
+                        if n % 2 == 0 and count_quality(n).odd_remainder <= 15
+                        and abs(n * ideal_delta - length) <= length * max_dense_change + 1e-12]
+    if not dense_candidates:
+        raise ValueError(f"{axis}: no candidate with dense odd <= 15 at this spacing and dense-end limit. Adjust the limit or ideal spacing.")
+
+    # Check all preferred side counts within the selected limit.
+    side_specs = [("left_stretch", low_offset), ("left_uniform", 0),
+                  ("right_uniform", 0), ("right_stretch", high_offset)]
+    side_candidates = []
+    for field, offset in side_specs:
+        old = int(params[keys[field]])
+        if old == 0:
+            side_candidates.append([(0, 0)])
+            continue
+        candidates = []
+        for base in preferred_count_candidates(math.ceil(old * (1 + max_side_change)) + 2):
+            written = base + offset
+            if base % 2 == 0 and written > 0 and abs(written - old) <= old * max_side_change + 1e-12:
+                candidates.append((written, base))
+        candidates.sort(key=lambda item: (count_quality(item[1]).odd_remainder, abs(item[0] - old)))
+        if not candidates:
+            raise ValueError(f"{axis}: no preferred count for {field}; increase allowed side change")
+        side_candidates.append(candidates)
+    best = None
+    has_valid_geometry = False
+    for dense in dense_candidates:
+        new_length = dense * ideal_delta
+        trial = dict(params)
+        trial[keys["center"]] = start + new_length / 2
+        if not _axis_geometry_is_valid(trial, keys, new_length):
+            continue
+        has_valid_geometry = True
+        for sides in product(*side_candidates):
+            total = dense + sum(written for written, _ in sides)
+            if count_quality(total).odd_remainder > 20:
+                continue
+            quality = [count_quality(base) for _, base in sides if base]
+            movement = sum(abs(written - int(params[keys[field]])) / max(1, int(params[keys[field]]))
+                           for (field, _), (written, _) in zip(side_specs, sides))
+            score = (count_quality(dense).odd_remainder, count_quality(total).odd_remainder,
+                     abs(dense - target) / target, movement, sum(q.odd_remainder for q in quality),
+                     -count_quality(dense).factor_twos, dense, sides)
+            if best is None or score < best[0]:
+                best = (score, dense, new_length, total, sides)
+    if not has_valid_geometry:
+        raise ValueError(f"{axis}: no candidate fits the domain and side-layer lengths. Check the preset bounds and layer lengths.")
+    if best is None:
+        raise ValueError(f"{axis}: no candidate with total odd <= 20 within these preset limits. Adjust the stretch bases, side-count limit, or dense-end limit.")
+    _, dense, new_length, total, sides = best
+    result = dict(params)
+    result[keys["dense_count"]] = dense
+    result[keys["dense_length"]] = new_length
+    result[keys["center"]] = start + new_length / 2
+    counts = {"dense": dense, "total": total}
+    for (field, _), (written, base) in zip(side_specs, sides):
+        result[keys[field]] = written
+        counts[field] = base
+    report = {"axis": axis, "dense_start": start, "dense_end": start + new_length,
+              "old_dense_end": start + length, "spacing": ideal_delta,
+              "quality": {name: {"count": n, "twos": count_quality(n).factor_twos,
+                                  "odd": count_quality(n).odd_remainder}
+                          for name, n in counts.items() if n},
+              "low_offset": low_offset, "high_offset": high_offset}
+    return result, report
 
 
 def optimize_mesh_params(

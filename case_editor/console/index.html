@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Picar Console</title>
-  <link rel="stylesheet" href="style.css?v=geometry-metrics3">
+  <link rel="stylesheet" href="style.css?v=mesh-sidebar1">
 </head>
 <body>
   <main class="shell">
@@ -105,25 +105,65 @@
         <p class="hint">Import replaces `unstruc_surface_in.dat`; Append Body adds uploaded STL/OBJ/DAT bodies. Swap Y/Z also rewrites matching fort.NN files for selected bodies.</p>
       </section>
       <section id="meshPanel" class="control-panel">
-        <h2>Mesh Setup</h2>
-        <div class="grid two">
-          <label>Scale<input id="scaleRef" type="number" step="0.01"></label>
-          <label>Relax<input id="relax" type="number" step="0.0001"></label>
-          <label><input id="meshGeneratePlot" type="checkbox" checked>Generate plot</label>
-          <label><input id="meshPreplot" type="checkbox" checked>Preplot</label>
+        <div class="mesh-heading">
+          <h2>Mesh Setup</h2>
+          <label for="meshDesignAxis">Axis</label>
+          <select id="meshDesignAxis"><option value="x">X</option><option value="y">Y</option><option value="z">Z</option></select>
         </div>
-        <div id="meshAxes"></div>
-        <label class="field">
-          <span>Mesh input</span>
-          <input id="meshInputFile" type="file" accept=".dat,.txt">
-        </label>
+        <details id="meshDesigner" class="mesh-section">
+          <summary>Preset<span id="meshPresetState" class="hint"></span></summary>
+          <div class="mesh-section-body">
+            <div id="meshDesignStrip" class="mesh-design-strip" role="img" aria-label="Preset regions"></div>
+            <div class="grid two">
+              <label>Start<input id="designStart" type="number" step="any"></label>
+              <label>End<input id="designEnd" type="number" step="any"></label>
+              <label>Dense start<input id="designDenseStart" type="number" step="any" title="Fixed during calculation"></label>
+              <label>Dense end<input id="designDenseEnd" type="number" step="any"></label>
+              <label><span id="designLowLabel">Left stretch base</span><input id="designLowBase" type="number" min="0" step="2"></label>
+              <label><span id="designHighLabel">Right stretch base</span><input id="designHighBase" type="number" min="0" step="2"></label>
+              <label><span id="designDeltaLabel">Ideal dx</span><input id="designDelta" type="number" step="any" min="0"></label>
+              <label>Stretch offsets<select id="designOffsets"><option value="1">+1 / −1</option><option value="-1">−1 / +1</option><option value="0">0 / 0</option></select></label>
+            </div>
+            <details class="mesh-options">
+              <summary>Options</summary>
+              <div class="grid two">
+                <label>Max dense-end shift (%)<input id="designDenseChange" type="number" min="0" max="100"></label>
+                <label>Max side-count change (%)<input id="designSideChange" type="number" min="0" max="100"></label>
+              </div>
+              <p class="hint">Odd remainder limits: Dense ≤15, Total ≤20.</p>
+            </details>
+            <div class="actions mesh-preset-actions">
+              <button id="calculateMeshPreset" type="button">Calculate</button>
+              <button id="applyMeshPreset" type="button" disabled>Apply</button>
+              <button id="resetMeshPreset" type="button" disabled>Reset Preset</button>
+            </div>
+            <div id="meshDesignResults" aria-live="polite" hidden></div>
+          </div>
+        </details>
+        <details class="mesh-section">
+          <summary>Mesh Parameters</summary>
+          <div id="meshAxes" class="mesh-section-body"></div>
+        </details>
         <div class="actions">
-          <button id="loadMeshInput" type="button">Load Input</button>
           <button id="previewMesh" type="button">Preview</button>
-          <button id="saveMeshInput" type="button">Save Input</button>
           <button id="generateMesh" type="button">Generate XYZ</button>
         </div>
-        <p class="hint">Edits update the right-side preview before files are generated.</p>
+        <details class="mesh-section">
+          <summary>Mesh Input</summary>
+          <div class="mesh-section-body">
+            <label class="field">Mesh input<input id="meshInputFile" type="file" accept=".dat,.txt"></label>
+            <div class="actions">
+              <button id="loadMeshInput" type="button">Load Input</button>
+              <button id="saveMeshInput" type="button">Save Input</button>
+            </div>
+            <div class="grid two">
+              <label>Scale<input id="scaleRef" type="number" step="0.01"></label>
+              <label>Relax<input id="relax" type="number" step="0.0001"></label>
+              <label class="check-field"><input id="meshGeneratePlot" type="checkbox" checked>Generate plot</label>
+              <label class="check-field"><input id="meshPreplot" type="checkbox" checked>Preplot</label>
+            </div>
+          </div>
+        </details>
       </section>
       <section id="probePanel" class="control-panel">
         <h2>Automatic Surface Probes</h2>
@@ -307,6 +347,7 @@
     </section>
   </main>
   <script src="viewport_core.js?v=2"></script>
-  <script src="app.js?v=up-axis2"></script>
+  <script src="mesh_designer.js?v=3"></script>
+  <script src="app.js?v=mesh-sidebar2"></script>
 </body>
 </html>

@@ -113,6 +113,39 @@ a red box.
 
 ## Count semantics
 
+The Picar Console Mesh sidebar uses one Axis selector for Preset and Mesh
+Parameters. Preset opens to show a proportional region strip, draft fields,
+and a compact result table after Calculate. Each axis keeps its own draft.
+Apply updates that axis's generation parameters. Resolve pending drafts with
+Apply or Reset Preset before Save Input or Generate XYZ. The dense start is fixed
+by the preset; only the tail moves during calculation. Domain bounds are preset
+inputs and remain fixed during the search. Target spacings are independent.
+
+Dense odd remainder <=15 and total interval odd remainder <=20 are hard filters.
+Among valid candidates, the ranking is strictly dense odd remainder, total odd
+remainder, then absolute tail displacement from the preset. Side-count movement
+and side-base quality only break remaining ties. There is no fallback to a
+result that violates the hard filters or movement limits. For example, length 4
+and spacing 0.006 with a 1% tail limit has no valid dense count: 672 has odd
+remainder 21 and is rejected. Increasing the limit is an explicit user choice.
+
+The search uses even preferred side bases with odd remainders up to 21, and
+considers all such side candidates within the allowed count-change range
+(default 25%). Dense-end movement defaults to 5% of preset dense length.
+It optimizes counts under these explicit rules, not solver convergence.
+
+Stretch counts use per-axis small/large-coordinate-end offsets, selectable as
+`+1/-1`, `-1/+1`, or zero. The quality report distinguishes the preferred base
+from the count actually written to the input. Semi-dense counts have no offset;
+their lengths stay fixed and zero-count layers remain absent. Total quality
+uses the sum of actual interval counts, including semi-dense layers. The
+coordinate-node count is total intervals plus one. Calculation only produces a staged result; Apply updates the selected axis,
+and Save Input and Generate XYZ remain explicit actions.
+
+For example, the spreadsheet X range 18.45–22.3 at target dx=0.0033 can become
+18.45–22.2516 with 1152 dense intervals. Side bases 32/96 with +1/-1 yield
+written stretch counts 33/95 and 1280 total intervals (1281 coordinates).
+
 The mesh generator treats `Nx_dense`, `n_left_stretch`, and related count fields
 as interval counts. The written grid file therefore has `total intervals + 1`
 coordinate nodes.

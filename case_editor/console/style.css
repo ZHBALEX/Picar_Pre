@@ -532,10 +532,14 @@ pre {
 .stage {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-areas: "toolbar" "viewport" "status";
   min-width: 0;
   min-height: 0;
   overflow: hidden;
 }
+
+.stage > .toolbar { grid-area: toolbar; }
+.stage > .status { grid-area: status; }
 
 .toolbar,
 .status {
@@ -567,6 +571,7 @@ pre {
 }
 
 #viewport {
+  grid-area: viewport;
   width: 100%;
   height: 100%;
   min-height: 0;
@@ -594,3 +599,65 @@ pre {
     border-bottom: 1px solid #d6dde3;
   }
 }
+
+.mesh-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.mesh-heading h2 { margin-right: auto; }
+.mesh-heading select { padding: 3px 6px; }
+
+.mesh-section {
+  min-width: 0;
+  border: 1px solid #d6dde3;
+  border-radius: 6px;
+  background: #fff;
+}
+
+.mesh-section > summary {
+  padding: 8px 10px;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.mesh-section > summary .hint { margin-left: 8px; }
+.mesh-section-body { display: grid; gap: 8px; padding: 0 10px 10px; }
+#meshAxes > [hidden] { display: none; }
+#meshPanel .check-field { padding-top: 0; }
+
+.mesh-options { font-size: 12px; color: #44505c; }
+.mesh-options > summary { cursor: pointer; }
+.mesh-options > .grid { margin: 6px 0; }
+.mesh-preset-actions { gap: 5px; }
+.mesh-preset-actions button { font-size: 12px; padding: 5px 7px; }
+
+.mesh-design-strip {
+  display: flex;
+  position: relative;
+  height: 13px;
+  border: 1px solid #8f9ba6;
+  border-radius: 3px;
+  background: #eef2f5;
+}
+
+.mesh-design-strip .outer { background: #dedede; }
+.mesh-design-strip .semi { background: #a9c8c5; }
+.mesh-design-strip .dense { background: #535353; }
+.calculated-tail {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  border-left: 2px solid #1779a5;
+  pointer-events: none;
+}
+
+.mesh-result-table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+.mesh-result-table th, .mesh-result-table td { padding: 3px; text-align: right; border-bottom: 1px solid #e5eaee; }
+.mesh-result-table th:first-child { text-align: left; }
+.mesh-result-table thead { color: #44505c; }
+.mesh-result-table .odd-remainder { background: #fff7d1; }
+.mesh-result-values { margin: 5px 0 0; }
+.mesh-result-error { color: #a12622; }

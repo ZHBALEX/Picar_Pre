@@ -1862,7 +1862,19 @@
 
       </section>
     `).join("");
-    el.meshAxes.querySelectorAll("input").forEach((input) => input.addEventListener("input", previewMeshFromControls));
+    el.meshAxes.querySelectorAll("input").forEach(input => input.addEventListener("input", () => {
+      previewMeshFromControls();
+      window.PicarMeshDesigner.reset(input.closest(".axis-group").dataset.axis);
+    }));
+    window.PicarMeshDesigner.init({
+      getAxis: readAxisControls, getParams: readMeshParams, get: fetchJson, post: postJson,
+      caseDir: () => el.caseDir.value.trim(),
+      apply: (axis, values) => {
+        for (const [suffix, value] of Object.entries(values)) document.getElementById(axis + suffix).value = String(value);
+        previewMeshFromControls();
+      },
+      status: setStatus,
+    });
   }
 
   function fillMeshControls(params) {
@@ -1926,6 +1938,7 @@
       rightRatio: p.r_back ?? 0.65,
     });
     state.meshPreviewSuspended = false;
+    if (typeof window !== "undefined" && window.PicarMeshDesigner) window.PicarMeshDesigner.reset();
   }
 
   function fillAxis(axis, values) {
@@ -2181,6 +2194,7 @@
 
   async function saveMeshInput() {
     try {
+      window.PicarMeshDesigner.requireApplied();
       const result = await postJson("/api/mesh/save", { case_dir: el.caseDir.value.trim(), params: readMeshParams() });
       previewMeshFromControls();
       setStatus(`Mesh input saved: ${result.path || "mesh_input_twolayers.dat"}`);
@@ -2204,6 +2218,7 @@
 
   async function generateMesh() {
     try {
+      window.PicarMeshDesigner.requireApplied();
       const health = await fetchJson("/api/health");
       if (!health.origin_shift) {
         throw new Error("Backend is still running an old mesh generator API. Stop the console server and restart `python -B picar_console.py` before Generate XYZ.");

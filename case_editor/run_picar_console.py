@@ -33,6 +33,7 @@ from case_editor.probe import (  # noqa: E402
 from geometry.unstructure_surface.project import SurfaceProject  # noqa: E402
 from geometry.unstructure_surface.surface import SurfaceBody, read_surface, summarize_surface, validate_surface, write_surface  # noqa: E402
 from mesh.generation import generate_mesh  # noqa: E402
+from mesh.optimization import autofill_axis_params  # noqa: E402
 from mesh.io import format_mesh_input, read_mesh, read_mesh_input, summarize_mesh, validate_mesh, write_mesh, write_mesh_input  # noqa: E402
 from motion.fort import fort_motion_info, resample_fort_motion, scale_fort_motion, swap_fort_yz  # noqa: E402
 from motion.project import MotionProject  # noqa: E402
@@ -96,6 +97,7 @@ def make_handler(default_case_dir: Path):
                         "ok": True,
                         "api_version": CONSOLE_API_VERSION,
                         "origin_shift": True,
+                        "mesh_preset_limits": True,
                         "surface_append": True,
                         "geometry_transform": True,
                         "geometry_yz_swap": True,
@@ -185,6 +187,17 @@ def make_handler(default_case_dir: Path):
 
 def _handle_post_api(path: str, payload: dict[str, object], default_case_dir: Path) -> dict[str, object]:
     case_dir = _payload_case_dir(payload, default_case_dir)
+    if path == "/api/mesh/autofill":
+        original = _payload_mesh_params(payload)
+        scale = float(original.get("scale_ref", 1.0))
+        if not np.isfinite(scale) or scale <= 0:
+            raise ValueError("Primary length scale must be finite and positive")
+        params, report = autofill_axis_params(
+            original, str(payload["axis"]), float(payload["ideal_delta"]) / scale,
+            float(payload.get("max_dense_change", 0.05)), float(payload.get("max_side_change", 0.25)),
+            int(payload.get("low_offset", 1)), int(payload.get("high_offset", -1)),
+        )
+        return {"ok": True, "params": params, "report": report}
     if path == "/api/mesh/preview":
         params = _payload_mesh_params(payload)
         mesh = generate_mesh(params, repair_degenerate=True)
