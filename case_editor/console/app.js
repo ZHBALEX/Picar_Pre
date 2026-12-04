@@ -4,7 +4,7 @@
   const MAX_DRAWN_PROBES = 6000;
   const DENSE_UNIFORM_RATIO = 1.05;
   const DENSE_SPACING_TOLERANCE = 1e-9;
-  const AMR_COLORS = ["#d62828", "#2f80ed", "#f59f00", "#7b2cbf", "#2b9348", "#d9480f"];
+  const AMR_COLORS = ["#ab493a", "#37749b", "#75618e", "#9b7936", "#42796b", "#8f526e"];
   const MESH_INPUT_FIELDS = [
     ["scale_ref", "float"], ["Lx", "float"], ["Ly", "float"], ["Lz", "float"],
     ["x_center_dense", "float"], ["y_center_dense", "float"], ["z_center_dense", "float"],
@@ -65,6 +65,7 @@
     appendGeometry: document.getElementById("appendGeometry"),
     exportStl: document.getElementById("exportStl"),
     bodyList: document.getElementById("bodyList"),
+    bodyColorButtons: document.querySelectorAll("#bodyColors button"),
     swapBodySlots: document.getElementById("swapBodySlots"),
     duplicateBodies: document.getElementById("duplicateBodies"),
     copyAmr: document.getElementById("copyAmr"),
@@ -265,6 +266,16 @@
     el.applyBodyTransform.addEventListener("click", applyBodyTransform);
     el.swapBodyYzFort.addEventListener("click", swapSelectedBodyYzFort);
     el.removeBodies.addEventListener("click", removeSelectedBodies);
+    el.bodyColorButtons.forEach(button => {
+      const color = button.dataset.color;
+      button.style.setProperty("--body-color", window.PicarBodyPalette[color]);
+      button.addEventListener("click", () => {
+        for (const id of state.selectedBodies) state.surface.bodies[id - 1].plotColor = color;
+        saveBodyColors();
+        renderBodyList();
+        requestDraw();
+      });
+    });
     el.bodyList.addEventListener("change", () => {
       state.selectedBodies = new Set(selectedBodyIds());
       el.removeAmr.querySelectorAll("input:checked").forEach(input => { input.checked = false; });
@@ -329,7 +340,7 @@
     requestDraw();
   }
 
-  async function loadCase({ discardAmr = false } = {}) {
+  async function loadCase({ discardAmr = false, geometryEdit = null } = {}) {
     if (state.caseLoading || state.amrRequest) return false;
     state.caseLoading = true;
     const caseDir = el.caseDir.value.trim();
@@ -341,6 +352,17 @@
       const query = caseDir ? `?case_dir=${encodeURIComponent(caseDir)}` : "";
       const report = await fetchJson(`/api/report${query}`);
       const sameCase = report.case_dir === state.loadedCaseDir;
+      const revision = report.surface?.revision;
+      const editedRevision = geometryEdit?.surface_revision || geometryEdit?.report?.surface?.revision;
+      let blueIds;
+      if (sameCase && state.surfaceRevision && revision && editedRevision === revision) {
+        blueIds = blueBodyIds();
+        if (geometryEdit.original_ids) {
+          blueIds = blueIds.flatMap(id => [geometryEdit.original_ids[id], geometryEdit.copies?.[id]]).filter(Boolean);
+        }
+      } else if (sameCase && revision && revision === state.surfaceRevision && state.surface) {
+        blueIds = blueBodyIds();
+      }
       const keepAmrDraft = sameCase && state.amrDirty && !discardAmr;
       const discardMessage = sameCase ? "Reload this case from disk and discard the unsaved AMR edits?"
         : "Discard the unsaved AMR edits and switch cases?";
@@ -449,6 +471,14 @@
       await loadMeshInputControls({ preview: false });
       state.loadedCaseDir = report.case_dir || caseDir;
       state.surfaceRevision = report.surface?.revision || null;
+      if (state.surface && state.surfaceRevision) {
+        const restoredIds = blueIds ?? readBodyColors();
+        for (const id of restoredIds) {
+          const body = state.surface.bodies[id - 1];
+          if (body) body.plotColor = "blue";
+        }
+        if (editedRevision === revision) saveBodyColors();
+      }
       showSavedAmrBlocks(report.amr);
       loaded = true;
       recomputeBounds();
@@ -633,6 +663,28 @@
     requestDraw();
   }
 
+  function blueBodyIds() {
+    return (state.surface?.bodies || []).flatMap((body, i) => body.plotColor === "blue" ? [i + 1] : []);
+  }
+
+  function saveBodyColors() {
+    if (!state.surfaceRevision) return;
+    const key = "picar.body-colors:" + state.loadedCaseDir;
+    try {
+      const blueIds = blueBodyIds();
+      if (blueIds.length) localStorage.setItem(key, JSON.stringify({revision: state.surfaceRevision, blueIds}));
+      else localStorage.removeItem(key);
+    } catch { /* Keep the in-memory colors when browser storage is unavailable. */ }
+  }
+
+  function readBodyColors() {
+    try {
+      const saved = JSON.parse(localStorage.getItem("picar.body-colors:" + state.loadedCaseDir));
+      if (saved?.revision === state.surfaceRevision && Array.isArray(saved.blueIds)) return saved.blueIds.filter(Number.isInteger);
+    } catch { /* Missing or invalid preferences use the default palette. */ }
+    return [];
+  }
+
   function renderBodyList() {
     if (!el.bodyList) return;
     updateBodyActions();
@@ -648,6 +700,7 @@
         <div class="item-row" data-body-slot="${index + 1}" data-reorderable="${canEditBodySlots() && state.surface.bodies.length > 1}">
           <label>
             <input type="checkbox" data-body-id="${index + 1}" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" ${state.selectedBodies.has(index + 1) ? "checked" : ""}>
+            <span class="body-swatch" style="--body-color:${window.PicarBodyPalette[body.plotColor]}" role="img" aria-label="${body.plotColor}" title="${body.plotColor}"></span>
             <span class="item-main">${label}<br><span class="item-meta">${meta}</span></span>
           </label>
           <span class="body-grip" title="Drag to change body number" aria-hidden="true">⠿</span>
@@ -1633,6 +1686,9 @@
 
   function updateBodyActions() {
     const ready = canEditBodySlots();
+    el.bodyColorButtons.forEach(button => {
+      button.disabled = !state.surface || !state.selectedBodies.size || state.caseLoading || state.bodyEditBusy;
+    });
     const hint = document.getElementById("bodyOrderHint");
     let message = "Drag a body onto its new numbered row or between rows. On touchscreens use its grip. With a checkbox focused, Alt+↑ or Alt+↓ moves one place.";
     if (!state.surface || state.surface.bodies.length < 2) message = "Load a case with two or more bodies to reorder them.";
@@ -1763,7 +1819,7 @@
         setStatus(`${summary.join("\n")}\nSaved to ${payload.case_dir}.`);
         return;
       }
-      if (await loadCase() && state.loadedCaseDir === payload.case_dir) {
+      if (await loadCase({geometryEdit: result}) && state.loadedCaseDir === payload.case_dir) {
         if (result.surface_revision && result.surface_revision !== state.surfaceRevision) {
           summary.push("The surface changed again. Select bodies from the refreshed list.");
         } else {
@@ -1822,7 +1878,7 @@
     try {
       await requireGeometryTransformApi();
       const result = await postJson("/api/geometry/transform", payload);
-      await loadCase();
+      await loadCase({geometryEdit: result});
       const errors = result.fort_errors || [];
       const fortStatus = errors.length ? ` Fort errors: ${errors.join("; ")}. Model transform completed.` : "";
       setStatus(`Transformed body ${ids.join(", ")}.${fortStatus}`);
@@ -1849,7 +1905,7 @@
         component_order: el.fortOrder.value || "xyz",
         require_fort: true,
       });
-      await loadCase();
+      await loadCase({geometryEdit: result});
       const mismatches = (result.forts || []).filter((item) => item.node_match === false);
       const mismatchText = mismatches.length
         ? `\nNode mismatch warning: ${mismatches.map((item) => `${item.name} ${item.nodes}/${item.surface_nodes}`).join(", ")}`
@@ -1898,7 +1954,7 @@
       const summary = [`Removed bodies ${result.removed_ids.join(", ")}.`];
       if (result.removed_amr_ids.length) summary.push(`Removed AMR blocks ${result.removed_amr_ids.join(", ")}.`);
       summary.push(...result.warnings);
-      if (el.caseDir.value.trim() === caseDir && await loadCase() && state.loadedCaseDir === caseDir) {
+      if (el.caseDir.value.trim() === caseDir && await loadCase({geometryEdit: result}) && state.loadedCaseDir === caseDir) {
         state.selectedBodies = new Set(result.selected_ids);
         renderBodyList();
         requestDraw();
@@ -2155,9 +2211,9 @@
 
   function buildMeshControls() {
     const defs = [
-      ["x", "X Axis", "left", "right", "x"],
-      ["y", "Y Axis", "bottom", "top", "y"],
-      ["z", "Z Axis", "front", "back", "z"],
+      ["x", "x", "left", "right", "x"],
+      ["y", "y", "bottom", "top", "y"],
+      ["z", "z", "front", "back", "z"],
     ];
     el.meshAxes.innerHTML = defs.map(([axis, title, lowName, highName]) => `
       <section class="axis-group" data-axis="${axis}">
@@ -2572,11 +2628,12 @@
     }
     try {
       const lower = file.name.toLowerCase();
+      let result;
       if (lower.endsWith(".dat")) {
         if (append) await requireSurfaceAppendApi();
         setStatus(`${append ? "Appending" : "Importing"} surface: ${file.name}`);
         const content = await file.text();
-        await postJson("/api/geometry/save-surface", {
+        result = await postJson("/api/geometry/save-surface", {
           case_dir: el.caseDir.value.trim(),
           content,
           mode: append ? "append" : "replace",
@@ -2586,7 +2643,7 @@
         const label = meshFileLabel(lower);
         setStatus(`${append ? "Appending" : "Importing"} ${label}: ${file.name}`);
         const contentBase64 = await fileToBase64(file);
-        await postJson(`/api/geometry/import-${label.toLowerCase()}`, {
+        result = await postJson(`/api/geometry/import-${label.toLowerCase()}`, {
           case_dir: el.caseDir.value.trim(),
           filename: file.name,
           content_base64: contentBase64,
@@ -2597,7 +2654,7 @@
         setStatus("Geometry import supports .stl, .obj, and .dat.");
         return false;
       }
-      await loadCase();
+      await loadCase({geometryEdit: append ? result : null});
       state.pendingGeometryFile = null;
       renderLoadedFiles();
       renderBodyList();
@@ -2709,6 +2766,7 @@
     return {
       bodies: surface.bodies.map((body, bodyIndex) => ({
         body_id: bodyIndex + 1,
+        plot_color: window.PicarBodyPalette[body.plotColor],
         node_count: body.nodeCount,
         elem_count: body.elemCount,
         points: arrayToList(body.points),
@@ -2800,7 +2858,7 @@
         elems[e * 3 + 2] = nodeMap.get(Math.trunc(values[i++])) ?? -1;
       }
       if (i + 2 < values.length && !isSentinel(values, i)) i += 3;
-      bodies.push({ points, elems, nodeCount, elemCount });
+      bodies.push({ points, elems, nodeCount, elemCount, plotColor: "purple" });
     }
     return { bodies };
   }
@@ -2939,7 +2997,7 @@
     const ctx = canvas.getContext("2d");
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, rect.width, rect.height);
-    ctx.fillStyle = "#f7f8f9";
+    ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, rect.width, rect.height);
 
     if (!state.bounds) {
@@ -2955,7 +3013,8 @@
     window.drawPicarSurface(ctx, rect, state.surface, state.bounds, {
       mode: state.viewMode, angleX: state.angleX, angleY: state.angleY, upAxis: state.upAxis,
       zoom: state.zoom, panX: state.panX, panY: state.panY,
-    }, state.selectedBodies, el.showSurfacePoints.checked, el.showSurfaceLines.checked,
+    }, document.getElementById("geometryPanel").classList.contains("active") ? state.selectedBodies : null,
+    el.showSurfacePoints.checked, el.showSurfaceLines.checked,
     el.showSurfaceFaces.checked, el.showSurfaceOutlines.checked);
     drawFortMotion(ctx, rect);
     drawProbes(ctx, rect);
@@ -2973,7 +3032,7 @@
   function drawMotionFramePoints(ctx, rect, body, points, highlight) {
     ctx.save();
     ctx.globalAlpha = highlight ? 0.92 : 0.16;
-    ctx.fillStyle = highlight ? "#d62828" : "#7d858d";
+    ctx.fillStyle = window.PicarBodyPalette[body.plotColor];
     const radius = highlight ? 1.15 : 0.65;
     for (let i = 0; i < body.nodeCount; i += 1) {
       const offset = i * 3;
@@ -3071,8 +3130,8 @@
   function drawMeshBounds(ctx, rect) {
     const box = meshDomainBox();
     if (!box) return;
-    drawBoxFaces(ctx, rect, box, "rgba(95, 100, 105, 0.12)");
-    drawBoxEdges(ctx, rect, box, "#33383d", 1.6);
+    drawBoxFaces(ctx, rect, box, "rgba(80, 78, 84, 0.025)");
+    drawBoxEdges(ctx, rect, box, "#68656d", 1);
   }
 
   function drawDenseRegion(ctx, rect) {
@@ -3086,8 +3145,8 @@
     const z0 = dense.z0 === dense.z1 ? zFallback[0] : dense.z0;
     const z1 = dense.z0 === dense.z1 ? zFallback[1] : dense.z1;
     const box = { x0: dense.x0, x1: dense.x1, y0: dense.y0, y1: dense.y1, z0, z1 };
-    drawBoxFaces(ctx, rect, box, "rgba(42, 132, 122, 0.18)");
-    drawBoxEdges(ctx, rect, box, "#1a786f", 1.8);
+    drawBoxFaces(ctx, rect, box, "rgba(55, 116, 155, 0.07)");
+    drawBoxEdges(ctx, rect, box, "#37749b", 1.15);
   }
 
   function drawDenseRegionPlane(ctx, rect, dense) {
@@ -3104,9 +3163,9 @@
       planePoint(axes, u1, v1, d0),
       planePoint(axes, u0, v1, d0),
     ].map((point) => projectPoint(rect, point[0], point[1], point[2]));
-    ctx.fillStyle = "rgba(42, 132, 122, 0.18)";
-    ctx.strokeStyle = "#1a786f";
-    ctx.lineWidth = 2.2;
+    ctx.fillStyle = "rgba(55, 116, 155, 0.07)";
+    ctx.strokeStyle = "#37749b";
+    ctx.lineWidth = 1.15;
     ctx.beginPath();
     ctx.moveTo(points[0].x, points[0].y);
     points.slice(1).forEach((point) => ctx.lineTo(point.x, point.y));
@@ -3122,7 +3181,7 @@
       layer.blocks.forEach((block) => {
         const box = amrBlockBox(block);
         drawBoxFaces(ctx, rect, box, amrFillColor(color));
-        drawBoxEdges(ctx, rect, box, color, 1.8);
+        drawBoxEdges(ctx, rect, box, color, 1.2);
       });
     });
     if (state.selectedAmrBlock && document.getElementById("amrPanel").classList.contains("active")) {
@@ -3150,7 +3209,7 @@
     const r = parseInt(hex.slice(0, 2), 16);
     const g = parseInt(hex.slice(2, 4), 16);
     const b = parseInt(hex.slice(4, 6), 16);
-    return `rgba(${r}, ${g}, ${b}, 0.12)`;
+    return `rgba(${r}, ${g}, ${b}, 0.055)`;
   }
 
   const sampledGridCanvas = document.createElement("canvas");
@@ -3174,7 +3233,7 @@
       const grid = layer.getContext("2d");
       grid.setTransform(width / rect.width, 0, 0, height / rect.height, 0, 0);
       grid.clearRect(0, 0, rect.width, rect.height);
-      grid.strokeStyle = "rgba(47, 127, 193, 0.22)";
+      grid.strokeStyle = "rgba(73, 93, 113, 0.20)";
       grid.lineWidth = 0.5;
 
       // Orthographic projection is affine. Project the origin and three
@@ -3216,20 +3275,39 @@
   }
 
   function drawAxesAndTicks(ctx, rect) {
+    const labels = [];
     if (isPlaneView()) {
-      drawPlaneAxesAndTicks(ctx, rect);
+      drawPlaneAxesAndTicks(ctx, rect, labels);
+      drawAxisLabels(ctx, rect, labels);
       return;
     }
     const b = state.bounds;
     const box = { x0: b.min[0], x1: b.max[0], y0: b.min[1], y1: b.max[1], z0: b.min[2], z1: b.max[2] };
     drawBoxEdges(ctx, rect, box, "rgba(120, 130, 140, 0.26)", 0.8);
     drawFloorGrid(ctx, rect, box);
-    drawAxis(ctx, rect, [box.x0, box.y0, box.z0], [box.x1, box.y0, box.z0], "X Axis", ticks(box.x0, box.x1), 0);
-    drawAxis(ctx, rect, [box.x0, box.y0, box.z0], [box.x0, box.y1, box.z0], "Y Axis", ticks(box.y0, box.y1), 1);
-    drawAxis(ctx, rect, [box.x0, box.y0, box.z0], [box.x0, box.y0, box.z1], "Z Axis", ticks(box.z0, box.z1), 2);
+    drawAxis(ctx, rect, [box.x0, box.y0, box.z0], [box.x1, box.y0, box.z0], "x", ticks(box.x0, box.x1), 0, labels);
+    drawAxis(ctx, rect, [box.x0, box.y0, box.z0], [box.x0, box.y1, box.z0], "y", ticks(box.y0, box.y1), 1, labels);
+    drawAxis(ctx, rect, [box.x0, box.y0, box.z0], [box.x0, box.y0, box.z1], "z", ticks(box.z0, box.z1), 2, labels);
+    drawAxisLabels(ctx, rect, labels);
   }
 
-  function drawPlaneAxesAndTicks(ctx, rect) {
+  function drawAxisLabels(ctx, rect, labels) {
+    const placed = [];
+    ctx.save();
+    ctx.textAlign = "left";
+    // Axis symbols take priority when a direction is foreshortened.
+    for (const {text, x, y, symbol} of labels) {
+      ctx.font = symbol ? 'italic 18px "Times New Roman", serif' : '13px "Times New Roman", serif';
+      const right = x + ctx.measureText(text).width, top = y - (symbol ? 16 : 11);
+      if (x < 0 || right > rect.width || top < 0 || y + 3 > rect.height) continue;
+      if (placed.some(b => x < b.right + 4 && right + 4 > b.x && top < b.y + 4 && y + 4 > b.top)) continue;
+      ctx.fillText(text, x, y);
+      placed.push({x, right, top, y});
+    }
+    ctx.restore();
+  }
+
+  function drawPlaneAxesAndTicks(ctx, rect, labels) {
     const b = state.bounds;
     const axes = planeAxes(state.viewMode);
     const uTicks = ticks(b.min[axes.u], b.max[axes.u]);
@@ -3253,26 +3331,25 @@
     linePoints(ctx, rect, corner(u1, v1), corner(u0, v1));
     linePoints(ctx, rect, corner(u0, v1), corner(u0, v0));
 
-    drawPlaneAxis(ctx, rect, axes, u0, v0, u1, v0, `${axisName(axes.u)} Axis`, uTicks, axes.u);
-    drawPlaneAxis(ctx, rect, axes, u0, v0, u0, v1, `${axisName(axes.v)} Axis`, vTicks, axes.v);
+    drawPlaneAxis(ctx, rect, axes, u0, v0, u1, v0, axisKey(axes.u), uTicks, axes.u, labels);
+    drawPlaneAxis(ctx, rect, axes, u0, v0, u0, v1, axisKey(axes.v), vTicks, axes.v, labels);
   }
 
-  function drawPlaneAxis(ctx, rect, axes, uStart, vStart, uEnd, vEnd, label, tickValues, tickAxis) {
+  function drawPlaneAxis(ctx, rect, axes, uStart, vStart, uEnd, vEnd, label, tickValues, tickAxis, labels) {
     const d0 = state.bounds.min[axes.d];
     ctx.strokeStyle = "#22282e";
     ctx.fillStyle = "#22282e";
-    ctx.lineWidth = 1.6;
+    ctx.lineWidth = 1.1;
     linePoints(ctx, rect, planePoint(axes, uStart, vStart, d0), planePoint(axes, uEnd, vEnd, d0));
     const end = projectPoint(rect, ...planePoint(axes, uEnd, vEnd, d0));
-    ctx.font = "15px Segoe UI, Arial";
-    ctx.fillText(label, end.x + 8, end.y - 8);
-    ctx.font = "12px Segoe UI, Arial";
+    labels.unshift({text: label, x: end.x + 8, y: end.y - 8, symbol: true});
     tickValues.forEach((value) => {
       const u = tickAxis === axes.u ? value : uStart;
       const v = tickAxis === axes.v ? value : vStart;
       const p = projectPoint(rect, ...planePoint(axes, u, v, d0));
-      ctx.fillRect(p.x - 2, p.y - 2, 4, 4);
-      ctx.fillText(formatTick(value), p.x + 5, p.y + 14);
+      if (tickAxis === axes.u) ctx.fillRect(p.x, p.y, 1, 4);
+      else ctx.fillRect(p.x - 4, p.y, 4, 1);
+      labels.push({text: formatTick(value), x: p.x + 5, y: p.y + 14});
     });
   }
 
@@ -3282,10 +3359,6 @@
     point[axes.v] = v;
     point[axes.d] = d;
     return point;
-  }
-
-  function axisName(index) {
-    return ["X", "Y", "Z"][index] || "";
   }
 
   function axisKey(index) {
@@ -3312,21 +3385,19 @@
     });
   }
 
-  function drawAxis(ctx, rect, start, end, label, tickValues, axisIndex) {
+  function drawAxis(ctx, rect, start, end, label, tickValues, axisIndex, labels) {
     ctx.strokeStyle = "#22282e";
     ctx.fillStyle = "#22282e";
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = 1.1;
     linePoints(ctx, rect, start, end);
     const end2 = projectPoint(rect, end[0], end[1], end[2]);
-    ctx.font = "15px Segoe UI, Arial";
-    ctx.fillText(label, end2.x + 8, end2.y - 8);
-    ctx.font = "12px Segoe UI, Arial";
+    labels.unshift({text: label, x: end2.x + 8, y: end2.y - 8, symbol: true});
     tickValues.forEach((value) => {
       const p = start.slice();
       p[axisIndex] = value;
       const pp = projectPoint(rect, p[0], p[1], p[2]);
-      ctx.fillRect(pp.x - 2, pp.y - 2, 4, 4);
-      ctx.fillText(formatTick(value), pp.x + 5, pp.y + 14);
+      ctx.fillRect(pp.x, pp.y, 1, 4);
+      labels.push({text: formatTick(value), x: pp.x + 5, y: pp.y + 14});
     });
   }
 
@@ -3551,7 +3622,9 @@
     const step = niceStep(span / 4);
     const start = Math.ceil(min / step) * step;
     const values = [];
-    for (let value = start; value <= max + step * 0.5 && values.length < 7; value += step) values.push(value);
+    for (let value = start; value <= max + step * 1e-10 && values.length < 7; value += step) {
+      values.push(Math.abs(value) < step * 1e-10 ? 0 : value);
+    }
     return values;
   }
 
@@ -3565,6 +3638,7 @@
   }
 
   function formatTick(value) {
+    if (value === 0) return "0";
     return Math.abs(value) >= 100 || Math.abs(value) < 0.01 ? value.toExponential(1) : Number(value.toPrecision(4)).toString();
   }
 

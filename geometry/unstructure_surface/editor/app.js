@@ -91,7 +91,7 @@
     try {
       three = await import("https://unpkg.com/three@0.160.0/build/three.module.js");
       scene = new three.Scene();
-      scene.background = new three.Color(0xeef1ef);
+      scene.background = new three.Color(0xffffff);
       camera = new three.PerspectiveCamera(45, 1, 0.001, 10000);
       renderer = new three.WebGLRenderer({ antialias: true });
       renderer.setPixelRatio(window.devicePixelRatio || 1);
@@ -102,7 +102,7 @@
       key.position.set(2, -3, 5);
       scene.add(key);
       scene.add(new three.AmbientLight(0xffffff, 0.65));
-      grid = new three.GridHelper(2, 16, 0x9aa8a1, 0xd0d7d2);
+      grid = new three.GridHelper(2, 16, 0xa6a3aa, 0xe5e3e7);
       grid.rotation.x = Math.PI / 2;
       scene.add(grid);
       axes = new three.AxesHelper(0.35);
@@ -363,7 +363,7 @@
     const ctx = canvas.getContext("2d");
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, rect.width, rect.height);
-    ctx.fillStyle = "#eef1ef";
+    ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, rect.width, rect.height);
 
     const projection = makeProjection(geom.plane);
@@ -402,9 +402,9 @@
     const x1 = screenToWorld2d([rect.width, 0])[0];
     const y0 = screenToWorld2d([0, rect.height])[1];
     const y1 = screenToWorld2d([0, 0])[1];
-    ctx.font = "11px Inter, Segoe UI, Arial, sans-serif";
-    ctx.fillStyle = "rgba(80,97,90,0.82)";
-    ctx.strokeStyle = "rgba(80,97,90,0.13)";
+    ctx.font = "12px Georgia, serif";
+    ctx.fillStyle = "rgba(88,84,94,0.82)";
+    ctx.strokeStyle = "rgba(88,84,94,0.13)";
     ctx.lineWidth = 1;
     for (let x = Math.floor(x0 / step) * step; x <= x1; x += step) {
       const sx = worldToScreen2d([x, 0])[0];
@@ -428,7 +428,7 @@
   }
 
   function drawZeroAxes2d(ctx, rect, x0, x1, y0, y1) {
-    ctx.strokeStyle = "rgba(18,61,51,0.45)";
+    ctx.strokeStyle = "rgba(55,44,73,0.45)";
     ctx.lineWidth = 1.4;
     if (x0 <= 0 && x1 >= 0) {
       const sx = worldToScreen2d([0, 0])[0];
@@ -450,12 +450,12 @@
     const labels = planeLabels(plane);
     const x = 28;
     const y = rect.height - 58;
-    ctx.strokeStyle = "#215948";
-    ctx.fillStyle = "#215948";
+    ctx.strokeStyle = "#493668";
+    ctx.fillStyle = "#493668";
     ctx.lineWidth = 1.8;
     drawArrow2d(ctx, x, y, x + 42, y);
     drawArrow2d(ctx, x, y, x, y - 42);
-    ctx.font = "12px Inter, Segoe UI, Arial, sans-serif";
+    ctx.font = "13px Georgia, serif";
     ctx.fillText(labels[0], x + 48, y + 4);
     ctx.fillText(labels[1], x - 4, y - 48);
   }
@@ -465,7 +465,7 @@
     ctx.save();
     ctx.lineJoin = "round";
     ctx.lineCap = "round";
-    ctx.strokeStyle = "#2f7d68";
+    ctx.strokeStyle = "#634d92";
     ctx.lineWidth = 2.4;
     ctx.beginPath();
     points.forEach((p, i) => {
@@ -478,7 +478,7 @@
 
     const b = getBounds2d(points);
     const c = worldToScreen2d([(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2]);
-    ctx.strokeStyle = "rgba(18,61,51,0.42)";
+    ctx.strokeStyle = "rgba(55,44,73,0.42)";
     ctx.lineWidth = 1.2;
     ctx.beginPath();
     ctx.moveTo(c[0] - 7, c[1]);
@@ -487,8 +487,8 @@
     ctx.lineTo(c[0], c[1] + 7);
     ctx.stroke();
 
-    ctx.fillStyle = "#50615a";
-    ctx.font = "12px Inter, Segoe UI, Arial, sans-serif";
+    ctx.fillStyle = "#615e68";
+    ctx.font = "13px Georgia, serif";
     ctx.fillText(`2D ${plane.toUpperCase()} plane`, 16, rect.height - 18);
     ctx.restore();
   }
@@ -500,14 +500,14 @@
       const active = hover && hover.id === handle.id;
       ctx.beginPath();
       ctx.arc(x, y, active ? 7 : 5.5, 0, Math.PI * 2);
-      ctx.fillStyle = handle.kind === "move" ? "#ffffff" : "#2f7d68";
-      ctx.strokeStyle = active ? "#0f342b" : "#215948";
+      ctx.fillStyle = handle.kind === "move" ? "#ffffff" : "#634d92";
+      ctx.strokeStyle = active ? "#ab493a" : "#493668";
       ctx.lineWidth = active ? 2.2 : 1.5;
       ctx.fill();
       ctx.stroke();
       if (active) {
         ctx.fillStyle = "#17211d";
-        ctx.font = "12px Inter, Segoe UI, Arial, sans-serif";
+        ctx.font = "13px Georgia, serif";
         ctx.fillText(handle.label, x + 10, y - 10);
       }
     });
@@ -602,17 +602,17 @@
       g.computeVertexNormals();
       const mesh = new three.Mesh(
         g,
-        new three.MeshStandardMaterial({ color: 0x2f7d68, side: three.DoubleSide, roughness: 0.6, metalness: 0.02, transparent: true, opacity: 0.72 })
+        new three.MeshStandardMaterial({ color: 0x634d92, side: three.DoubleSide, roughness: 0.6, metalness: 0.02, transparent: true, opacity: 0.72 })
       );
       const edges = new three.LineSegments(
         new three.EdgesGeometry(g, 18),
-        new three.LineBasicMaterial({ color: 0x123d33, transparent: true, opacity: 0.45 })
+        new three.LineBasicMaterial({ color: 0x372c49, transparent: true, opacity: 0.45 })
       );
       objectGroup.add(mesh, edges);
     } else {
       const g = new three.BufferGeometry();
       g.setAttribute("position", new three.Float32BufferAttribute(geom.points.flat(), 3));
-      const loop = new three.LineLoop(g, new three.LineBasicMaterial({ color: 0x2f7d68 }));
+      const loop = new three.LineLoop(g, new three.LineBasicMaterial({ color: 0x634d92 }));
       objectGroup.add(loop);
     }
 

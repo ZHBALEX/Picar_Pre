@@ -1,14 +1,14 @@
 :root {
-  --bg: #f4f6f7;
+  --bg: #fff;
   --panel: #ffffff;
-  --ink: #1f2933;
+  --ink: #26252b;
   --muted: #65707c;
-  --line: #d6dde2;
-  --accent: #23736b;
-  --accent-dark: #195850;
+  --line: #d9d9d9;
+  --accent: #3c3c3c;
+  --accent-dark: #252525;
   --blue: #2369a6;
   --amber: #a5681f;
-  --code: #17212b;
+  --code: #f6f5f7;
 }
 
 * {
@@ -30,14 +30,14 @@ body {
 
 .sidebar {
   border-right: 1px solid var(--line);
-  background: #fbfcfc;
+  background: #fcfcfc;
   padding: 18px;
   overflow-y: auto;
 }
 
 .app-header h1 {
   margin: 0 0 4px;
-  font-size: 24px;
+  font: 600 30px/1.1 Georgia, serif;
   letter-spacing: 0;
 }
 
@@ -50,18 +50,14 @@ body {
 .panel {
   border: 1px solid var(--line);
   background: var(--panel);
-  border-radius: 8px;
+  border-radius: 3px;
   padding: 14px;
   margin-bottom: 14px;
 }
 
 .panel h2 {
   margin: 0 0 12px;
-  color: var(--muted);
-  font-size: 13px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0;
+  font: 600 18px/1.2 Georgia, serif;
 }
 
 label {
@@ -78,7 +74,7 @@ select,
 button {
   width: 100%;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: 3px;
   padding: 8px 9px;
   color: var(--ink);
   background: #fff;
@@ -155,7 +151,7 @@ button:hover {
 .canvas-wrap {
   position: relative;
   min-height: 360px;
-  background: #eef3f4;
+  background: #fff;
 }
 
 #gridCanvas {
@@ -189,7 +185,7 @@ button:hover {
   padding: 14px 16px;
   overflow: auto;
   background: var(--code);
-  color: #d9f1e5;
+  color: var(--ink);
   font-size: 12px;
   line-height: 1.45;
   border-left: 1px solid var(--line);

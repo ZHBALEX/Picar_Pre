@@ -1,11 +1,11 @@
 :root {
-  --bg: #f7f7f4;
+  --bg: #fff;
   --panel: #ffffff;
-  --ink: #1f2933;
+  --ink: #26252b;
   --muted: #67727e;
-  --line: #d8ddd8;
-  --accent: #2f7d68;
-  --accent-dark: #215948;
+  --line: #d9d9d9;
+  --accent: #3c3c3c;
+  --accent-dark: #252525;
 }
 
 * {
@@ -27,14 +27,14 @@ body {
 
 .sidebar {
   border-right: 1px solid var(--line);
-  background: #fbfbf8;
+  background: #fcfcfc;
   padding: 18px;
   overflow-y: auto;
 }
 
 .app-header h1 {
   margin: 0 0 4px;
-  font-size: 24px;
+  font: 600 30px/1.1 Georgia, serif;
 }
 
 .app-header p {
@@ -46,17 +46,14 @@ body {
 .panel {
   border: 1px solid var(--line);
   background: var(--panel);
-  border-radius: 8px;
+  border-radius: 3px;
   padding: 14px;
   margin-bottom: 14px;
 }
 
 .panel h2 {
   margin: 0 0 12px;
-  font-size: 14px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--muted);
+  font: 600 18px/1.2 Georgia, serif;
 }
 
 label {
@@ -72,7 +69,7 @@ select,
 button {
   width: 100%;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: 3px;
   padding: 8px 9px;
   font: inherit;
   color: var(--ink);
@@ -106,7 +103,7 @@ button:hover {
 }
 
 .view-actions button:hover {
-  background: #e7f0ec;
+  background: #f3f3f3;
 }
 
 .view-actions button.active {
@@ -171,7 +168,7 @@ button:hover {
 .viewer {
   position: relative;
   min-height: 420px;
-  background: #eef1ef;
+  background: #fff;
   overflow: hidden;
   cursor: grab;
   touch-action: none;
@@ -192,8 +189,8 @@ button:hover {
   left: 14px;
   bottom: 12px;
   padding: 6px 9px;
-  border: 1px solid rgba(47, 125, 104, 0.25);
-  border-radius: 6px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
   color: #50615a;
   background: rgba(255, 255, 255, 0.76);
   font-size: 12px;
@@ -206,8 +203,8 @@ button:hover {
   bottom: 12px;
   min-width: 138px;
   padding: 6px 9px;
-  border: 1px solid rgba(47, 125, 104, 0.25);
-  border-radius: 6px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
   color: #50615a;
   background: rgba(255, 255, 255, 0.76);
   font: 12px Consolas, "Cascadia Mono", monospace;
@@ -221,8 +218,8 @@ button:hover {
   padding: 14px 18px;
   max-height: 160px;
   overflow: auto;
-  background: #17211d;
-  color: #d8f3dc;
+  background: #f6f5f7;
+  color: var(--ink);
   font-size: 12px;
 }
 

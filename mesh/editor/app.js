@@ -276,7 +276,7 @@
     const width = rect.width;
     const height = rect.height;
     ctx.clearRect(0, 0, width, height);
-    ctx.fillStyle = "#eef3f4";
+    ctx.fillStyle = "#fff";
     ctx.fillRect(0, 0, width, height);
 
     const x = design.axes.x;
@@ -301,7 +301,7 @@
     const xMax = mapX(xs[xs.length - 1]);
     const yMin = mapY(ys[0]);
     const yMax = mapY(ys[ys.length - 1]);
-    ctx.strokeStyle = "#3d8bd1";
+    ctx.strokeStyle = "#98a4b1";
     ctx.lineWidth = 0.55;
     ys.forEach((y) => line(ctx, xMin, mapY(y), xMax, mapY(y)));
     xs.forEach((x) => line(ctx, mapX(x), yMin, mapX(x), yMax));
@@ -315,9 +315,9 @@
     const right = mapX(x.denseEnd);
     const top = mapY(y.denseEnd);
     const bottom = mapY(y.denseStart);
-    ctx.fillStyle = "rgba(35, 115, 107, 0.08)";
-    ctx.strokeStyle = "#23736b";
-    ctx.lineWidth = 2;
+    ctx.fillStyle = "rgba(55, 116, 155, 0.08)";
+    ctx.strokeStyle = "#37749b";
+    ctx.lineWidth = 1.2;
     ctx.fillRect(left, top, right - left, bottom - top);
     ctx.strokeRect(left, top, right - left, bottom - top);
   }

@@ -26,9 +26,9 @@
 }
 .amr-base { justify-items: start; min-height: 30px; }
 .amr-parent-zone.amr-drop-parent {
-  outline: 2px solid #176f83;
+  outline: 2px solid var(--accent);
   outline-offset: -2px;
-  background: #dbf0f3;
+  background: var(--wash);
 }
 .amr-node {
   display: flex;
@@ -41,7 +41,7 @@
   text-align: left;
   cursor: grab;
 }
-.amr-node[aria-pressed=true] { border-color: #176f83; background: #e8f4f6; }
+.amr-node[aria-pressed=true] { border-color: var(--accent); background: var(--wash); }
 .amr-node small { margin-left: auto; color: #546876; }
 .amr-node { user-select: none; }
 .amr-grip {
@@ -56,6 +56,6 @@
 }
 .amr-drag-source { border-style: dashed; cursor: grabbing; }
 .amr-drop-invalid { border-color: #a3441c; outline: 1px dashed #a3441c; outline-offset: -2px; }
-.amr-node[data-insert=before] { border-top-color: #176f83; box-shadow: inset 0 2px #176f83; }
-.amr-node[data-insert=after] { border-bottom-color: #176f83; box-shadow: inset 0 -2px #176f83; }
+.amr-node[data-insert=before] { border-top-color: var(--accent); box-shadow: inset 0 2px var(--accent); }
+.amr-node[data-insert=after] { border-bottom-color: var(--accent); box-shadow: inset 0 -2px var(--accent); }
 .amr-editor { min-width: 0; }

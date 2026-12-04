@@ -76,10 +76,18 @@ async function testGeometry(page, dir) {
       dragOnto(page, drag, body(page, source).locator(".body-grip"), body(page, dest), y));
     await page.waitForSelector('#bodyList [data-reorderable="true"]');
   };
+  await body(page, 1).locator("input").check();
+  await page.getByRole("button", { name: "Blue", exact: true }).click();
+  await body(page, 1).locator("input").uncheck();
   await move(mouseDrag, 1, 2, 0.25);
   assert.deepEqual(order(), [2, 1, 3]);
+  assert.equal(await body(page, 2).locator(".body-swatch").getAttribute("aria-label"), "blue");
   await move(touchDrag, 3, 1, 0.75);
   assert.deepEqual(order(), [3, 2, 1]);
+  await page.reload();
+  await panel(page, "geometry");
+  assert.equal(await body(page, 3).locator(".body-swatch").getAttribute("aria-label"), "blue");
+  assert.equal(await body(page, 1).locator(".body-swatch").getAttribute("aria-label"), "purple");
 }
 
 async function testAmr(page, dir) {

@@ -135,13 +135,19 @@ def figure_png(sheet, curves):
     label(.075, .975, sheet["case"], 16)
     label(.075, .926, "(a)   Base-grid cell spacing", 11)
     ax = fig.add_axes([.11, .705, .81, .18])
-    for (axis, centers, widths), style in zip(curves, ("-", "--", ":")):
-        ax.semilogy(centers, widths, style, linewidth=1.15, label=axis)
+    axis_styles = {"x": ("#634d92", "-"), "y": ("#ab493a", "--"), "z": ("#37749b", ":")}
+    for axis, centers, widths in curves:
+        color, style = axis_styles[axis]
+        ax.semilogy(centers, widths, style, color=color, linewidth=1.15, label=axis)
     if curves:
-        ax.legend(frameon=False, ncol=3, fontsize=8)
+        ax.legend(frameon=False, ncol=3, prop={"family": "serif", "size": 8, "style": "italic"})
     ax.set_xlabel("Coordinate", fontfamily="serif", fontsize=9)
     ax.set_ylabel("Cell width", fontfamily="serif", fontsize=9)
     ax.tick_params(direction="in", which="both", labelsize=8)
+    for tick in ax.get_xticklabels() + ax.get_yticklabels():
+        tick.set_fontfamily("serif")
+    for spine in ax.spines.values():
+        spine.set_linewidth(0.65)
     label(.075, .637, "(b)   Time and flow controls", 11)
     for i, (key, val) in enumerate(sheet["settings"]):
         y = .61 - i*.018

@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Picar Console</title>
-  <link rel="stylesheet" href="style.css?v=mesh-sidebar1">
+  <title>Picar_Pre · Case console</title>
+  <link rel="stylesheet" href="style.css?v=body-color">
   <link rel="stylesheet" href="amr_tree.css">
 </head>
 <body>
   <main class="shell">
     <aside class="sidebar">
-      <h1>Picar Console</h1>
+      <h1>Picar<span>_Pre</span></h1>
       <p id="consoleVersionNotice" role="alert" class="hint" hidden>This server is running an older version of Picar_Pre. Start picar_console.py again and open the URL it prints to edit body order and AMR.</p>
       <label class="field">
         <span>Case directory</span>
@@ -34,7 +34,7 @@
         <div class="layer-list">
           <label><input id="showSurfacePoints" type="checkbox" checked> surface points</label>
           <label><input id="showSurfaceLines" type="checkbox"> surface triangles</label>
-          <label><input id="showSurfaceFaces" type="checkbox"> surface faces</label>
+          <label><input id="showSurfaceFaces" type="checkbox" checked> surface faces</label>
           <label><input id="showSurfaceOutlines" type="checkbox"> surface outlines</label>
           <label><input id="showMeshBounds" type="checkbox" checked> mesh boundary</label>
           <label><input id="showDenseRegion" type="checkbox" checked> dense region</label>
@@ -75,6 +75,11 @@
         </div>
         <h2>Bodies</h2>
         <div id="bodyList" class="item-list"></div>
+        <div id="bodyColors" class="actions" role="group" aria-label="Color selected bodies">
+          <span>Selected color</span>
+          <button type="button" data-color="purple" disabled>Purple</button>
+          <button type="button" data-color="blue" disabled>Blue</button>
+        </div>
         <p class="hint" id="bodyOrderHint"></p>
         <div class="actions">
           <button id="swapBodySlots" type="button" disabled>Swap body numbers</button>
@@ -361,7 +366,7 @@
     <section class="stage">
       <header class="toolbar">
         <div>
-          <strong id="title">Mesh + Geometry</strong>
+          <strong id="title">Mesh &amp; geometry</strong>
           <span id="subtitle">ready</span>
         </div>
         <div class="toolbar-actions">
@@ -396,11 +401,11 @@
     <details><summary>Text values</summary><pre id="checkText"></pre></details>
   </dialog>
   <script src="viewport_core.js?v=3"></script>
-  <script src="surface_renderer.js"></script>
+  <script src="surface_renderer.js?v=body-color"></script>
   <script src="quick_check.js"></script>
   <script src="mesh_designer.js?v=3"></script>
   <script src="pointer_drag.js"></script>
   <script src="amr_tree.js"></script>
-  <script src="app.js?v=mesh-sidebar2"></script>
+  <script src="app.js?v=body-color"></script>
 </body>
 </html>

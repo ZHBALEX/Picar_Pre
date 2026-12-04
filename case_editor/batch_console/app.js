@@ -2,7 +2,7 @@
   const MAX_POINTS = 35000;
   const INTERACTIVE_POINTS = 8000;
   const MAX_GRID_LINES = 48;
-  const AMR_COLORS = ["#d62828", "#2f80ed", "#f59f00", "#7b2cbf", "#2b9348", "#d9480f"];
+  const AMR_COLORS = ["#ab493a", "#37749b", "#75618e", "#9b7936", "#42796b", "#8f526e"];
   const el = Object.fromEntries(["source", "output", "casePrefix", "fortStart", "componentOrder", "loadBodies", "addGroup", "groups", "preview", "create", "cases", "status", "canvas", "showMeshBounds", "showDenseRegion", "showFullMesh", "showAmrRegions", "reset", "top", "iso", "xy", "xz", "yz", "fit"].map(id => [id, document.getElementById(id)]));
   const ctx = el.canvas.getContext("2d");
   const state = {
@@ -160,7 +160,7 @@
     el.canvas.width = Math.max(1, Math.floor(rect.width * dpr));
     el.canvas.height = Math.max(1, Math.floor(rect.height * dpr));
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = "#f7f8f9";
+    ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, rect.width, rect.height);
     if (!state.bounds) return;
     drawBounds(rect);
@@ -169,7 +169,7 @@
     if (el.showDenseRegion.checked) drawDenseRegion(rect);
     if (el.showAmrRegions.checked) drawAmrRegions(rect);
     state.staticBodies.forEach(body => drawPoints(rect, body.points, "#555d65", 0.52, 1.25));
-    state.cases.forEach(item => { if (item.visible) item.bodies.forEach(body => drawPoints(rect, body.points, "#0e5f95", item.opacity, 1.35)); });
+    state.cases.forEach(item => { if (item.visible) item.bodies.forEach(body => drawPoints(rect, body.points, "#634d92", item.opacity, 1.35)); });
   }
 
   function drawPoints(rect, points, color, opacity, radius) {
@@ -219,8 +219,8 @@
     ctx.stroke();
   }
 
-  function drawMeshBounds(rect) { const box = meshDomainBox(); if (box) drawBox(rect, box, "rgba(51,56,61,.7)", "rgba(95,100,105,.06)", 1.2); }
-  function drawDenseRegion(rect) { if (state.mesh && state.mesh.dense_box) drawBox(rect, state.mesh.dense_box, "rgba(26,120,111,.8)", "rgba(42,132,122,.10)", 1.2); }
+  function drawMeshBounds(rect) { const box = meshDomainBox(); if (box) drawBox(rect, box, "rgba(51,56,61,.7)", "rgba(80,78,84,.025)", 1.2); }
+  function drawDenseRegion(rect) { if (state.mesh && state.mesh.dense_box) drawBox(rect, state.mesh.dense_box, "rgba(55,116,155,.8)", "rgba(55,116,155,.07)", 1.2); }
 
   function amrBlockBox(block) {
     return { x0: Math.min(block.start[0], block.end[0]), x1: Math.max(block.start[0], block.end[0]), y0: Math.min(block.start[1], block.end[1]), y1: Math.max(block.start[1], block.end[1]), z0: Math.min(block.start[2], block.end[2]), z1: Math.max(block.start[2], block.end[2]) };

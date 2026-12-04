@@ -14,17 +14,18 @@ const rect = {width: 100, height: 100};
 const view = {mode: "xy", zoom: 1, panX: 0, panY: 0, upAxis: "z", angleX: 0, angleY: 0};
 const target = {drawImage() {}};
 const face = {points: [-1,-1,0, 1,-1,0, 0,1,0], elems: [0,1,2]};
-const marker = z => ({points: [0,0,z], elems: []});
+const marker = (z, plotColor = "purple") => ({points: [0,0,z], elems: [], plotColor});
 function center(bodies, selection, triangles = true) {
   window.drawPicarSurface(target, rect, {bodies}, bounds, view, new Set(selection), true, triangles);
   return [...frame.slice(4*5050, 4*5050+4)];
 }
 // A selected rear point must disappear behind the *interior* of a front triangle.
-assert.deepEqual(center([face, marker(-0.5)], [2]), [14,95,149,122]);
-assert.deepEqual(center([marker(-0.5), face], [1]), [14,95,149,122]);
+assert.deepEqual(center([face, marker(-0.5, "blue")], [2]), [99,77,146,122]);
+assert.deepEqual(center([marker(-0.5, "blue"), face], [1]), [99,77,146,122]);
 assert.equal(center([face, marker(-0.5)], [2], false)[3], 0);
-assert.deepEqual(center([face, marker(0.5)], [2]), [159,77,43,255]);
-assert.deepEqual(center([marker(0.5), marker(-0.5)], [2]), [14,95,149,255]);
+assert.deepEqual(center([face, marker(0.5, "blue")], [2]), [32,104,156,255]);
+assert.deepEqual(center([face, marker(0.5, "blue")], []), [32,104,156,255]);
+assert.deepEqual(center([marker(0.5), marker(-0.5)], [2]), [99,77,146,255]);
 console.log("Front faces and points occlude rear points regardless of selection or file order.");
 
 // Two coplanar triangles form a square. Its shared diagonal must disappear
@@ -36,6 +37,11 @@ function render(faces, outlines, bodies = [square]) {
   return Buffer.from(frame);
 }
 const filled = render(true, false);
+const blueFace = render(true, false, [{...square, plotColor: "blue"}]);
+assert.ok(blueFace[4*5050+1] > blueFace[4*5050]);
+assert.ok(blueFace[4*5050+2] > blueFace[4*5050+1]);
+const reverse = {...square, elems: [2,1,0, 3,2,0]};
+assert.deepEqual(render(true, false, [reverse]), filled);
 assert.equal(filled[4*5050+3], 192);
 assert.equal(filled[4*5049+3], 192);
 const contour = render(false, true);
