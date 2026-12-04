@@ -29,10 +29,13 @@
         <button data-panel="fortPanel" type="button">Fort</button>
       </nav>
       <section id="setupPanel" class="control-panel active">
+        <button id="quickCheck" type="button">Quick check saved case…</button>
         <h2>Scene Layers</h2>
         <div class="layer-list">
           <label><input id="showSurfacePoints" type="checkbox" checked> surface points</label>
           <label><input id="showSurfaceLines" type="checkbox"> surface triangles</label>
+          <label><input id="showSurfaceFaces" type="checkbox"> surface faces</label>
+          <label><input id="showSurfaceOutlines" type="checkbox"> surface outlines</label>
           <label><input id="showMeshBounds" type="checkbox" checked> mesh boundary</label>
           <label><input id="showDenseRegion" type="checkbox" checked> dense region</label>
           <label><input id="showAmrRegions" type="checkbox" checked> AMR layers</label>
@@ -381,7 +384,20 @@
       </footer>
     </section>
   </main>
-  <script src="viewport_core.js?v=2"></script>
+  <dialog id="checkDialog" aria-labelledby="checkTitle">
+    <div class="actions">
+      <h2 id="checkTitle">Case quick check</h2>
+      <button id="copyCheck" disabled>Copy figure</button>
+      <button id="saveCheck" disabled>Download PNG</button>
+      <form method="dialog"><button>Close</button></form>
+    </div>
+    <p id="checkStatus" role="status"></p>
+    <img id="checkImage" hidden alt="Run settings, measured grid spacing and six boundary conditions">
+    <details><summary>Text values</summary><pre id="checkText"></pre></details>
+  </dialog>
+  <script src="viewport_core.js?v=3"></script>
+  <script src="surface_renderer.js"></script>
+  <script src="quick_check.js"></script>
   <script src="mesh_designer.js?v=3"></script>
   <script src="pointer_drag.js"></script>
   <script src="amr_tree.js"></script>

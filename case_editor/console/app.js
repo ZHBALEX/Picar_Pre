@@ -1,7 +1,5 @@
 (function () {
-  const MAX_SURFACE_POINTS = 35000;
-  const MAX_SURFACE_TRIANGLES = 80000;
-  const INTERACTIVE_SURFACE_TRIANGLES = 12000;
+  const inletView = {angleX: 0.36, angleY: -2.12};
   const MAX_GRID_LINES = 48;
   const MAX_DRAWN_PROBES = 6000;
   const DENSE_UNIFORM_RATIO = 1.05;
@@ -51,6 +49,8 @@
     exportPlotPng: document.getElementById("exportPlotPng"),
     showSurfacePoints: document.getElementById("showSurfacePoints"),
     showSurfaceLines: document.getElementById("showSurfaceLines"),
+    showSurfaceFaces: document.getElementById("showSurfaceFaces"),
+    showSurfaceOutlines: document.getElementById("showSurfaceOutlines"),
     showMeshBounds: document.getElementById("showMeshBounds"),
     showDenseRegion: document.getElementById("showDenseRegion"),
     showAmrRegions: document.getElementById("showAmrRegions"),
@@ -177,8 +177,7 @@
     pendingFortFile: null,
     geometryMetrics: null,
     bounds: null,
-    angleX: 0.62,
-    angleY: -0.78,
+    ...inletView,
     viewMode: "iso",
     upAxis: "z",
     zoom: 1,
@@ -238,6 +237,8 @@
     [
       el.showSurfacePoints,
       el.showSurfaceLines,
+      el.showSurfaceFaces,
+      el.showSurfaceOutlines,
       el.showMeshBounds,
       el.showDenseRegion,
       el.showAmrRegions,
@@ -2682,6 +2683,8 @@
       layers: {
         surface_points: el.showSurfacePoints.checked,
         surface_triangles: el.showSurfaceLines.checked,
+        surface_faces: el.showSurfaceFaces.checked,
+        surface_outlines: el.showSurfaceOutlines.checked,
         mesh_boundary: el.showMeshBounds.checked,
         dense_region: el.showDenseRegion.checked,
         amr_regions: el.showAmrRegions.checked,
@@ -2930,8 +2933,9 @@
     const canvas = el.viewport;
     const rect = canvas.getBoundingClientRect();
     const dpr = window.devicePixelRatio || 1;
-    canvas.width = Math.max(1, Math.floor(rect.width * dpr));
-    canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+    const width = Math.max(1, Math.floor(rect.width * dpr)), height = Math.max(1, Math.floor(rect.height * dpr));
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
     const ctx = canvas.getContext("2d");
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, rect.width, rect.height);
@@ -2945,39 +2949,16 @@
 
     if (el.showAxes.checked) drawAxesAndTicks(ctx, rect);
     if (el.showMeshBounds.checked) drawMeshBounds(ctx, rect);
+    if (el.showFullMesh.checked) drawSampledGrid(ctx, rect);
     if (el.showDenseRegion.checked) drawDenseRegion(ctx, rect);
     if (el.showAmrRegions.checked) drawAmrRegions(ctx, rect);
-    if (el.showFullMesh.checked) drawSampledGrid(ctx, rect);
-    drawSurface(ctx, rect);
+    window.drawPicarSurface(ctx, rect, state.surface, state.bounds, {
+      mode: state.viewMode, angleX: state.angleX, angleY: state.angleY, upAxis: state.upAxis,
+      zoom: state.zoom, panX: state.panX, panY: state.panY,
+    }, state.selectedBodies, el.showSurfacePoints.checked, el.showSurfaceLines.checked,
+    el.showSurfaceFaces.checked, el.showSurfaceOutlines.checked);
     drawFortMotion(ctx, rect);
     drawProbes(ctx, rect);
-  }
-
-  function drawSurface(ctx, rect) {
-    const surface = state.surface;
-    if (!surface || !surface.bodies.length) return;
-    // Paint selected geometry last, including copies coincident with their source.
-    const indices = surface.bodies.map((_, i) => i);
-    indices.sort((a, b) => Number(state.selectedBodies.has(a + 1)) - Number(state.selectedBodies.has(b + 1)));
-    indices.forEach(bodyIndex => {
-      const body = surface.bodies[bodyIndex];
-      const selected = state.selectedBodies.has(bodyIndex + 1);
-      const color = selected ? "#c44b0b" : (bodyIndex % 2 ? "#7a5a2f" : "#0e5f95");
-      const pointStride = Math.max(1, Math.ceil(body.nodeCount / MAX_SURFACE_POINTS));
-      const isInteractive = state.dragging || performance.now() < state.interactingUntil;
-      const triangleBudget = isInteractive ? INTERACTIVE_SURFACE_TRIANGLES : MAX_SURFACE_TRIANGLES;
-      const triStride = body.elemCount <= triangleBudget ? 1 : Math.ceil(body.elemCount / triangleBudget);
-      if (el.showSurfaceLines.checked && body.elemCount) {
-        drawSurfaceTriangleWire(ctx, rect, body, triStride, selected);
-      }
-      if (el.showSurfacePoints.checked) {
-        ctx.fillStyle = color;
-        for (let i = 0; i < body.nodeCount; i += pointStride) {
-          const p = projectPoint(rect, body.points[i * 3], body.points[i * 3 + 1], body.points[i * 3 + 2]);
-          ctx.fillRect(p.x - 1.1, p.y - 1.1, 2.2, 2.2);
-        }
-      }
-    });
   }
 
   function drawFortMotion(ctx, rect) {
@@ -3106,7 +3087,7 @@
     const z1 = dense.z0 === dense.z1 ? zFallback[1] : dense.z1;
     const box = { x0: dense.x0, x1: dense.x1, y0: dense.y0, y1: dense.y1, z0, z1 };
     drawBoxFaces(ctx, rect, box, "rgba(42, 132, 122, 0.18)");
-    drawBoxEdges(ctx, rect, box, "#1a786f", 1.4);
+    drawBoxEdges(ctx, rect, box, "#1a786f", 1.8);
   }
 
   function drawDenseRegionPlane(ctx, rect, dense) {
@@ -3141,7 +3122,7 @@
       layer.blocks.forEach((block) => {
         const box = amrBlockBox(block);
         drawBoxFaces(ctx, rect, box, amrFillColor(color));
-        drawBoxEdges(ctx, rect, box, color, 1.5);
+        drawBoxEdges(ctx, rect, box, color, 1.8);
       });
     });
     if (state.selectedAmrBlock && document.getElementById("amrPanel").classList.contains("active")) {
@@ -3172,19 +3153,66 @@
     return `rgba(${r}, ${g}, ${b}, 0.12)`;
   }
 
+  const sampledGridCanvas = document.createElement("canvas");
+  let sampledGridCache;
+
   function drawSampledGrid(ctx, rect) {
     const { x, y, z } = state.mesh;
-    if (!x || !y) return;
-    const xs = sample(x, MAX_GRID_LINES);
-    const ys = sample(y, MAX_GRID_LINES);
-    const zs = z && z.length ? sample(z, Math.min(28, MAX_GRID_LINES)) : [0];
-    ctx.strokeStyle = "rgba(47, 127, 193, 0.22)";
-    ctx.lineWidth = 0.5;
-    ys.forEach((yy) => zs.forEach((zz) => linePoints(ctx, rect, [x[0], yy, zz], [x[x.length - 1], yy, zz])));
-    xs.forEach((xx) => zs.forEach((zz) => linePoints(ctx, rect, [xx, y[0], zz], [xx, y[y.length - 1], zz])));
-    if (z && z.length) {
-      xs.forEach((xx) => ys.forEach((yy) => linePoints(ctx, rect, [xx, yy, z[0]], [xx, yy, z[z.length - 1]])));
+    if (!x?.length || !y?.length || !rect.width || !rect.height) return;
+    const preview = state.dragging || performance.now() < state.interactingUntil;
+    const ratio = preview ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+    const key = [rect.width, rect.height, ratio, preview, state.viewMode, state.upAxis,
+      state.angleX, state.angleY, state.panX, state.panY, state.zoom,
+      ...state.bounds.min, ...state.bounds.max, state.bounds.span].join("|");
+    if (sampledGridCache?.key !== key || sampledGridCache.x !== x ||
+        sampledGridCache.y !== y || sampledGridCache.z !== z) {
+      const layer = sampledGridCanvas;
+      const width = Math.max(1, Math.round(rect.width * ratio));
+      const height = Math.max(1, Math.round(rect.height * ratio));
+      if (layer.width !== width) layer.width = width;
+      if (layer.height !== height) layer.height = height;
+      const grid = layer.getContext("2d");
+      grid.setTransform(width / rect.width, 0, 0, height / rect.height, 0, 0);
+      grid.clearRect(0, 0, rect.width, rect.height);
+      grid.strokeStyle = "rgba(47, 127, 193, 0.22)";
+      grid.lineWidth = 0.5;
+
+      // Orthographic projection is affine. Project the origin and three
+      // axis endpoints once, then add their offsets to place whole grid lines.
+      const axes = [x, y, z?.length ? z : [0]];
+      const origin = axes.map(axis => axis[0]);
+      const corner = projectPoint(rect, ...origin);
+      const hiddenAxis = isPlaneView() ? planeAxes(state.viewMode).d : -1;
+      const vectors = axes.map((axis, i) => {
+        const end = [...origin];
+        end[i] = axis[axis.length - 1];
+        const point = projectPoint(rect, ...end);
+        return [point.x - corner.x, point.y - corner.y];
+      });
+      const offsets = axes.map((axis, i) => {
+        const span = axis[axis.length - 1] - origin[i];
+        if (!span || i === hiddenAxis) return [[0, 0]];
+        const count = preview ? 14 : (i === 2 ? 28 : MAX_GRID_LINES);
+        return Array.from(sample(axis, count), value => {
+          const t = (value - origin[i]) / span;
+          return [t * vectors[i][0], t * vectors[i][1]];
+        });
+      });
+      vectors.forEach(([dx, dy], i) => {
+        if (!dx && !dy) return;
+        for (const a of offsets[(i + 1) % 3]) {
+          grid.beginPath();
+          for (const b of offsets[(i + 2) % 3]) {
+            const sx = corner.x + a[0] + b[0], sy = corner.y + a[1] + b[1];
+            grid.moveTo(sx, sy);
+            grid.lineTo(sx + dx, sy + dy);
+          }
+          grid.stroke();
+        }
+      });
+      sampledGridCache = { key, x, y, z };
     }
+    ctx.drawImage(sampledGridCanvas, 0, 0, rect.width, rect.height);
   }
 
   function drawAxesAndTicks(ctx, rect) {
@@ -3300,41 +3328,6 @@
       ctx.fillRect(pp.x - 2, pp.y - 2, 4, 4);
       ctx.fillText(formatTick(value), pp.x + 5, pp.y + 14);
     });
-  }
-
-  function drawSurfaceTriangleWire(ctx, rect, body, triStride, selected) {
-    ctx.beginPath();
-    for (let e = 0; e < body.elemCount; e += triStride) {
-      const triangle = projectedTriangle(rect, body, e);
-      if (!triangle) continue;
-      const { pa, pb, pc } = triangle;
-      ctx.moveTo(pa.x, pa.y);
-      ctx.lineTo(pb.x, pb.y);
-      ctx.lineTo(pc.x, pc.y);
-      ctx.closePath();
-    }
-    ctx.strokeStyle = selected ? "rgba(196, 75, 11, 0.82)" : "rgba(20, 54, 82, 0.24)";
-    ctx.lineWidth = (state.dragging || performance.now() < state.interactingUntil) ? 0.28 : 0.32;
-    ctx.stroke();
-  }
-
-  function projectedTriangle(rect, body, elemIndex) {
-    const a = body.elems[elemIndex * 3];
-    const b = body.elems[elemIndex * 3 + 1];
-    const c = body.elems[elemIndex * 3 + 2];
-    if (!validBodyPointIndex(body, a) || !validBodyPointIndex(body, b) || !validBodyPointIndex(body, c)) return null;
-    const pa = projectBodyPoint(rect, body, a);
-    const pb = projectBodyPoint(rect, body, b);
-    const pc = projectBodyPoint(rect, body, c);
-    return { pa, pb, pc, depth: (pa.depth + pb.depth + pc.depth) / 3 };
-  }
-
-  function validBodyPointIndex(body, index) {
-    return Number.isInteger(index) && index >= 0 && index < body.nodeCount;
-  }
-
-  function projectBodyPoint(rect, body, index) {
-    return projectPoint(rect, body.points[index * 3], body.points[index * 3 + 1], body.points[index * 3 + 2]);
   }
 
   function drawBoxFaces(ctx, rect, box, fillStyle) {
@@ -3623,12 +3616,12 @@
 
   function resetView() {
     state.viewMode = "iso";
-    state.angleX = 0.62;
-    state.angleY = -0.78;
+    Object.assign(state, inletView);
     state.zoom = 1;
     state.panX = 0;
     state.panY = 0;
     setActiveViewButton(el.isoView);
+    requestDraw();
   }
 
   function topView() {
@@ -3641,8 +3634,7 @@
 
   function isoView() {
     state.viewMode = "iso";
-    state.angleX = 0.62;
-    state.angleY = -0.78;
+    Object.assign(state, inletView);
     setActiveViewButton(el.isoView);
     requestDraw();
   }

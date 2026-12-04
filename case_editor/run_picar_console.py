@@ -195,6 +195,12 @@ def make_handler(default_case_dir: Path):
 
 def _handle_post_api(path: str, payload: dict[str, object], default_case_dir: Path) -> dict[str, object]:
     case_dir = _payload_case_dir(payload, default_case_dir)
+    if path == "/api/quick-check":
+        from case_editor.quick_check import quick_check, figure_png
+        report = _case_report(case_dir)
+        mesh = read_mesh(case_dir, require_z=False) if report["mesh"] else None
+        sheet, curves = quick_check(case_dir, report, mesh)
+        return {**sheet, "png": base64.b64encode(figure_png(sheet, curves)).decode("ascii")}
     if path == "/api/mesh/autofill":
         original = _payload_mesh_params(payload)
         scale = float(original.get("scale_ref", 1.0))

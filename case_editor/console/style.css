@@ -679,3 +679,9 @@ pre {
 .mesh-result-table .odd-remainder { background: #fff7d1; }
 .mesh-result-values { margin: 5px 0 0; }
 .mesh-result-error { color: #a12622; }
+#checkDialog { width: min(52rem, 88vw); max-height: 88vh; border: 1px solid #b8c5cd; border-radius: 8px; color: #203549; }
+#checkDialog::backdrop { background: rgb(20 32 45 / 45%); }
+#checkDialog .actions { position: sticky; top: 0; background: white; padding: .4rem 0; }
+#checkDialog h2 { margin: 0 auto 0 0; }
+#checkImage { width: 100%; height: auto; }
+#checkText { white-space: pre-wrap; }

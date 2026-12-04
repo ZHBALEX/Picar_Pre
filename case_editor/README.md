@@ -71,6 +71,16 @@ launcher prints the next free local URL.
 
 ### Geometry body numbers and copies
 
+**Setup → Quick check saved case** reads the active directory and displays the
+time controls, boundary codes, initial velocity, Reynolds number, measured grid
+spacing and input checks. Copy the figure as a PNG or download it. The run
+duration is in solver time units. The advective CFL estimate uses the initial
+velocity components and the smallest saved base-grid spacing on each active
+axis. Refined-grid spacing and evolving local velocities require solver data.
+
+The initial view, ISO and Reset face the low-x boundary for both height axes.
+Surface points and triangle edges share a depth buffer.
+
 Check a body under **Geometry → Bodies** to highlight its points and triangles
 in the shared viewport. Drag a row onto its destination body number or into
 the gap between two rows. Touchscreens can drag from the grip on the right.
