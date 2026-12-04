@@ -5,11 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Picar Console</title>
   <link rel="stylesheet" href="style.css?v=mesh-sidebar1">
+  <link rel="stylesheet" href="amr_tree.css">
 </head>
 <body>
   <main class="shell">
     <aside class="sidebar">
       <h1>Picar Console</h1>
+      <p id="consoleVersionNotice" role="alert" class="hint" hidden>This server is running an older version of Picar_Pre. Start picar_console.py again and open the URL it prints to edit body order and AMR.</p>
       <label class="field">
         <span>Case directory</span>
         <input id="caseDir" type="text" spellcheck="false">
@@ -70,6 +72,38 @@
         </div>
         <h2>Bodies</h2>
         <div id="bodyList" class="item-list"></div>
+        <p class="hint" id="bodyOrderHint"></p>
+        <div class="actions">
+          <button id="swapBodySlots" type="button" disabled>Swap body numbers</button>
+          <label><input id="swapSlotForts" type="checkbox" checked> Move fort files</label>
+        </div>
+        <p id="geometryAmrStatus" class="hint" hidden></p>
+        <details class="compact-details">
+          <summary>Duplicate bodies</summary>
+          <div class="compact-details-body">
+            <div class="grid three">
+              <label>Offset X<input id="copyX" type="number" step="any" value="0"></label>
+              <label>Offset Y<input id="copyY" type="number" step="any" value="0"></label>
+              <label>Offset Z<input id="copyZ" type="number" step="any" value="0"></label>
+            </div>
+            <div class="grid two">
+              <label class="check-field"><input id="copyForts" type="checkbox">Copy fort files</label>
+              <label class="check-field"><input id="copyProbes" type="checkbox">Copy marker probes</label>
+            </div>
+            <fieldset id="copyAmr" class="amr-options" hidden><legend>Copy saved AMR blocks</legend><div></div></fieldset>
+            <p class="hint">Offsets apply to the copies and selected AMR blocks. Zero places a copy on its source.</p>
+            <button id="duplicateBodies" type="button" disabled>Duplicate selected bodies</button>
+          </div>
+        </details>
+        <details class="compact-details">
+          <summary>Remove bodies</summary>
+          <div class="compact-details-body">
+            <p class="hint">Removes selected bodies, their fort files, canonical records and marker probes. Remaining bodies are renumbered.</p>
+            <fieldset id="removeAmr" class="amr-options" hidden><legend>Also remove saved AMR branches</legend><div></div></fieldset>
+            <p id="removeBodiesHint" class="hint" hidden></p>
+            <button id="removeBodies" type="button" disabled>Remove selected bodies…</button>
+          </div>
+        </details>
         <details class="compact-details">
           <summary>Geometry Metrics</summary>
           <div class="compact-details-body">
@@ -100,7 +134,6 @@
           <label class="mini-field">Scale<input id="bodyScale" type="number" min="0.0001" step="0.01" value="1"></label>
           <button id="applyBodyTransform" type="button">Apply Body Transform</button>
           <button id="swapBodyYzFort" type="button">Swap Y/Z + Fort</button>
-          <button id="removeBodies" type="button">Remove Body</button>
         </div>
         <p class="hint">Import replaces `unstruc_surface_in.dat`; Append Body adds uploaded STL/OBJ/DAT bodies. Swap Y/Z also rewrites matching fort.NN files for selected bodies.</p>
       </section>
@@ -238,6 +271,11 @@
       </section>
       <section id="amrPanel" class="control-panel">
         <h2>AMR</h2>
+        <p id="amrStatus" class="hint" role="status"></p>
+        <div class="actions">
+          <button id="saveAmr" type="button" disabled>Save AMR</button>
+          <button id="reloadAmr" type="button" disabled>Reload AMR</button>
+        </div>
         <label class="field">
           <span>AMR resize</span>
           <select id="amrResize">
@@ -247,9 +285,6 @@
           </select>
         </label>
         <div id="amrList" class="item-list"></div>
-        <div class="actions">
-          <button id="saveAmr" type="button">Save AMR</button>
-        </div>
       </section>
       <section id="fortPanel" class="control-panel">
         <h2>Fort</h2>
@@ -348,6 +383,8 @@
   </main>
   <script src="viewport_core.js?v=2"></script>
   <script src="mesh_designer.js?v=3"></script>
+  <script src="pointer_drag.js"></script>
+  <script src="amr_tree.js"></script>
   <script src="app.js?v=mesh-sidebar2"></script>
 </body>
 </html>

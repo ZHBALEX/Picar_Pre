@@ -69,6 +69,64 @@ edit mesh-input parameters, save `input.dat`, and generate `xgrid.dat`,
 `ygrid.dat`, and `zgrid.dat`. If the preferred port is already occupied, the
 launcher prints the next free local URL.
 
+### Geometry body numbers and copies
+
+Check a body under **Geometry → Bodies** to highlight its points and triangles
+in the shared viewport. Drag a row onto its destination body number or into
+the gap between two rows. Touchscreens can drag from the grip on the right.
+Intervening bodies shift to make room. With a body checkbox focused,
+**Alt+↑** and **Alt+↓** move it one place. Select two bodies and click
+**Swap body numbers** to exchange their solver slots. **Move fort files** follows the geometries by
+default. Clearing it keeps each motion file at its current number. The fort
+number base comes from **Setup → Fort start** (default 41).
+
+Under **Duplicate bodies**, select one body or all the parts of a fish. Set the
+XYZ offset for the group, then choose any matching fort files, marker probes,
+and saved AMR blocks to copy. AMR blocks are identified explicitly by layer and
+block ID. Each AMR copy shares its source's parent. The file assigns numbers
+in layer and row order and updates child references to match. Zero offset
+makes coincident copies. The new bodies are selected after the edit.
+
+These actions write the loaded case. Existing canonical records and marker body
+references follow their bodies. In a mixed case, new solids are inserted before
+the membranes, and existing membrane forts follow their shifted body numbers.
+A reorder across the solid/membrane boundary asks for confirmation because it
+changes how the solver classifies both geometries.
+
+To remove a fish, select all its parts under **Geometry → Bodies** and open
+**Remove bodies**. Confirming the selection removes the matching canonical
+records, numbered fort files and marker probes. The surviving bodies, their
+fort slots and their probe references are renumbered together.
+
+To remove refinement regions in the same operation, check them under
+**Also remove saved AMR branches**. The confirmation includes their descendants.
+Immediately after copying a group of bodies with AMR, the console selects the
+copied bodies and suggests their newly copied AMR blocks for removal. For an
+older copy, select the corresponding blocks yourself. Save or reload a pending
+AMR draft before removing saved branches.
+
+### AMR block tree
+
+Open **AMR** to edit the refinement hierarchy. Use **Add root** to create a
+first-layer region, including in a case with no AMR file. Select a block and
+use **Add child** to create a nested region.
+
+Drag a block onto a sibling row to insert it at that position. Moving the
+fifth root onto the first row makes it Block 1 and shifts the original four
+to slots 2–5. Block IDs follow the solver's layer and row order. Existing
+children continue to reference the same physical parent as its number changes.
+
+To move a branch under another block, drag it onto **As child** at the right
+of the new parent's row. Drop it onto **Base grid** to return it to the
+first layer. The **Parent block** selector offers the same choices. The
+branch keeps its coordinates and descendants while block IDs and parent
+references update to match the new order. First-layer rows retain their
+base-grid parent number. Deleting a branch shows how many descendants will
+be removed.
+
+The viewport previews edits immediately. **Save AMR** writes the draft to
+`amr_in.dat`. **Reload AMR** restores the saved version.
+
 ## One-File Example
 
 The easiest entry point is:

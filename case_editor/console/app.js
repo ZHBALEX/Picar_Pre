@@ -65,6 +65,10 @@
     appendGeometry: document.getElementById("appendGeometry"),
     exportStl: document.getElementById("exportStl"),
     bodyList: document.getElementById("bodyList"),
+    swapBodySlots: document.getElementById("swapBodySlots"),
+    duplicateBodies: document.getElementById("duplicateBodies"),
+    copyAmr: document.getElementById("copyAmr"),
+    removeAmr: document.getElementById("removeAmr"),
     geometryFrontSide: document.getElementById("geometryFrontSide"),
     calculateGeometryMetrics: document.getElementById("calculateGeometryMetrics"),
     geometryMetricsReport: document.getElementById("geometryMetricsReport"),
@@ -145,8 +149,21 @@
 
   const state = {
     surface: null,
+    selectedBodies: new Set(),
+    surfaceRevision: null,
+    loadedCaseDir: null,
+    treeApiReady: false,
+    coordinatedRemoveReady: false,
+    caseLoading: false,
+    bodyEditBusy: false,
     mesh: { x: null, y: null, z: null, denseBox: null },
     amr: null,
+    savedAmr: null,
+    amrDirty: false,
+    amrRequest: "",
+    amrError: "",
+    amrRevision: null,
+    selectedAmrBlock: null,
     probes: null,
     probeEditing: false,
     probeTarget: null,
@@ -175,6 +192,19 @@
     framePending: false,
   };
 
+  const amrTree = window.PicarAmrTree.create(el.amrList, {
+    onChange: markAmrEdited,
+    onError: setStatus,
+    getBounds() {
+      const box = meshDomainBox();
+      return box ? { min: [box.x0, box.y0, box.z0], max: [box.x1, box.y1, box.z1] }
+        : (surfaceBounds() || state.bounds);
+    },
+    onSelect(block) {
+      state.selectedAmrBlock = block;
+      requestDraw();
+    },
+  });
   init();
 
   function init() {
@@ -186,7 +216,7 @@
     document.querySelectorAll("[data-panel]").forEach((button) => {
       button.addEventListener("click", () => selectPanel(button.dataset.panel));
     });
-    el.loadCase.addEventListener("click", loadCase);
+    el.loadCase.addEventListener("click", () => loadCase({ discardAmr: true }));
     el.fitView.addEventListener("click", fit);
     el.resetView.addEventListener("click", resetView);
     el.topView.addEventListener("click", topView);
@@ -234,11 +264,28 @@
     el.applyBodyTransform.addEventListener("click", applyBodyTransform);
     el.swapBodyYzFort.addEventListener("click", swapSelectedBodyYzFort);
     el.removeBodies.addEventListener("click", removeSelectedBodies);
+    el.bodyList.addEventListener("change", () => {
+      state.selectedBodies = new Set(selectedBodyIds());
+      el.removeAmr.querySelectorAll("input:checked").forEach(input => { input.checked = false; });
+      updateBodyActions();
+      requestDraw();
+    });
+    bindBodyOrdering();
+    el.caseDir.addEventListener("input", updateBodyActions);
+    el.caseDir.addEventListener("input", updateAmrActions);
+    el.swapBodySlots.addEventListener("click", () => editBodySlots("swap"));
+    el.duplicateBodies.addEventListener("click", () => editBodySlots("duplicate"));
     el.loadMeshInput.addEventListener("click", loadSelectedMeshInput);
     el.previewMesh.addEventListener("click", previewMeshFromControls);
     el.saveMeshInput.addEventListener("click", saveMeshInput);
     el.generateMesh.addEventListener("click", generateMesh);
-    el.amrResize.addEventListener("change", updateAmrFromControls);
+    el.amrResize.addEventListener("change", () => {
+      const amr = state.amr || normalizeAmr(null);
+      amr.resize = Number(el.amrResize.value);
+      markAmrEdited(amr);
+      amrTree.render(amr);
+    });
+    document.getElementById("reloadAmr").addEventListener("click", reloadAmr);
     el.saveAmr.addEventListener("click", saveAmr);
     el.generateProbes.addEventListener("click", generateProbePreview);
     el.probeEditType.addEventListener("change", () => {
@@ -281,19 +328,47 @@
     requestDraw();
   }
 
-  async function loadCase() {
+  async function loadCase({ discardAmr = false } = {}) {
+    if (state.caseLoading || state.amrRequest) return false;
+    state.caseLoading = true;
     const caseDir = el.caseDir.value.trim();
+    updateBodyActions();
+    updateAmrActions();
+    let loaded = false;
     setStatus("Loading case files...");
     try {
       const query = caseDir ? `?case_dir=${encodeURIComponent(caseDir)}` : "";
       const report = await fetchJson(`/api/report${query}`);
+      const sameCase = report.case_dir === state.loadedCaseDir;
+      const keepAmrDraft = sameCase && state.amrDirty && !discardAmr;
+      const discardMessage = sameCase ? "Reload this case from disk and discard the unsaved AMR edits?"
+        : "Discard the unsaved AMR edits and switch cases?";
+      if (!keepAmrDraft && state.amrDirty && !window.confirm(discardMessage)) {
+        el.caseDir.value = state.loadedCaseDir;
+        updateBodyActions();
+        updateAmrActions();
+        setStatus("Kept the current case and AMR edits.");
+        return false;
+      }
       el.caseDir.value = report.case_dir || caseDir;
+      state.treeApiReady = report.body_order_and_amr_tree === true;
+      state.coordinatedRemoveReady = report.geometry_coordinated_remove === true;
+      document.getElementById("consoleVersionNotice").hidden = state.treeApiReady;
+      state.surfaceRevision = null;
+      updateBodyActions();
       const loadedQuery = `?case_dir=${encodeURIComponent(el.caseDir.value.trim())}`;
       const loads = [];
 
       state.surface = null;
+      state.selectedBodies.clear();
       state.mesh = { x: null, y: null, z: null, denseBox: null };
-      state.amr = null;
+      if (!keepAmrDraft) {
+        state.amr = null;
+        state.amrDirty = false;
+        state.amrError = report.amr && !report.amr.ok ? report.amr.error : "";
+        state.amrRevision = report.amr?.revision ?? null;
+        state.selectedAmrBlock = null;
+      }
       state.probes = null;
       stopProbeEditing();
       state.fort = report.fort || null;
@@ -322,7 +397,7 @@
         });
       }
       if (report.amr && report.amr.ok) {
-        state.amr = normalizeAmr(report.amr);
+        if (!keepAmrDraft) state.amr = normalizeAmr(report.amr);
         addLoadedFile("amr", "amr_in.dat", "case AMR");
       }
       if (report.probes && report.probes.exists) {
@@ -371,6 +446,10 @@
 
       await Promise.all(loads);
       await loadMeshInputControls({ preview: false });
+      state.loadedCaseDir = report.case_dir || caseDir;
+      state.surfaceRevision = report.surface?.revision || null;
+      showSavedAmrBlocks(report.amr);
+      loaded = true;
       recomputeBounds();
       fit();
       if (report.mesh || !state.mesh.x || !state.mesh.y) {
@@ -380,6 +459,10 @@
       }
     } catch (err) {
       setStatus(cleanErrorMessage(err));
+    } finally {
+      state.caseLoading = false;
+      updateAmrActions();
+      updateBodyActions();
     }
     renderLoadedFiles();
     renderBodyList();
@@ -388,6 +471,7 @@
     renderFortPanel();
     renderProbePanel();
     updateCommands();
+    return loaded;
   }
 
   async function readFiles(files) {
@@ -399,6 +483,8 @@
         if (lower.includes("unstruc_surface")) {
           const text = await file.text();
           state.surface = parseSurface(text);
+          state.selectedBodies.clear();
+          state.surfaceRevision = null;
           addLoadedFile("surface", file.name, "dropped surface");
           state.pendingGeometryFile = file;
         } else if (lower.endsWith(".stl") || lower.endsWith(".obj")) {
@@ -432,8 +518,16 @@
           state.mesh.z = parseGridAxis(text);
           addLoadedFile("z", file.name, "dropped grid");
         } else if (lower === "amr_in.dat" || lower.includes("amr")) {
+          if (state.amrRequest || state.caseLoading || state.bodyEditBusy) throw new Error("Wait for the case edit to finish.");
+          const caseDir = state.loadedCaseDir;
+          if (!caseDir || el.caseDir.value.trim() !== caseDir) throw new Error("Load the target case first.");
           const text = await file.text();
-          state.amr = parseAmrText(text);
+          if (state.amrDirty && !window.confirm("Replace the unsaved AMR draft with the dropped file?")) continue;
+          const data = await postJson("/api/amr/parse", { case_dir: caseDir, text });
+          if (state.loadedCaseDir !== caseDir) continue;
+          state.amrRevision = data.revision;
+          state.amrError = "";
+          markAmrEdited(normalizeAmr(data));
           addLoadedFile("amr", file.name, "dropped AMR");
         }
       } catch (err) {
@@ -490,7 +584,7 @@
     el.loadedFiles.innerHTML = state.loadedFiles.map((item) => `
       <div class="item-row">
         <div class="item-main" title="${escapeHtml(item.name)}">${escapeHtml(item.name)}<br><span class="item-meta">${escapeHtml(item.kind)}</span></div>
-        <button type="button" data-remove-file="${escapeHtml(item.id)}">Remove</button>
+        <button type="button" data-remove-file="${escapeHtml(item.id)}" title="Unload from the preview">Unload</button>
       </div>
     `).join("");
     el.loadedFiles.querySelectorAll("[data-remove-file]").forEach((button) => {
@@ -503,7 +597,12 @@
     if (id === "x") state.mesh.x = null;
     if (id === "y") state.mesh.y = null;
     if (id === "z") state.mesh.z = null;
-    if (id === "amr") state.amr = null;
+    if (id === "amr") {
+      if (state.amrDirty && !window.confirm("Discard the unsaved AMR edits?")) return;
+      state.amr = null;
+      state.amrDirty = false;
+      state.selectedAmrBlock = null;
+    }
     if (id === "probes") {
       state.probes = null;
       setProbeLayerAvailable(false);
@@ -535,6 +634,7 @@
 
   function renderBodyList() {
     if (!el.bodyList) return;
+    updateBodyActions();
     if (!state.surface || !state.surface.bodies.length) {
       el.bodyList.innerHTML = `<div class="item-row"><span class="item-meta">No surface bodies</span></div>`;
       return;
@@ -544,11 +644,12 @@
       const label = `Body ${index + 1}`;
       const meta = `${body.nodeCount} nodes, ${body.elemCount} elems | x ${formatShort(bounds.min[0])}..${formatShort(bounds.max[0])}`;
       return `
-        <div class="item-row">
+        <div class="item-row" data-body-slot="${index + 1}" data-reorderable="${canEditBodySlots() && state.surface.bodies.length > 1}">
           <label>
-            <input type="checkbox" data-body-id="${index + 1}">
+            <input type="checkbox" data-body-id="${index + 1}" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" ${state.selectedBodies.has(index + 1) ? "checked" : ""}>
             <span class="item-main">${label}<br><span class="item-meta">${meta}</span></span>
           </label>
+          <span class="body-grip" title="Drag to change body number" aria-hidden="true">⠿</span>
         </div>
       `;
     }).join("");
@@ -681,88 +782,106 @@
     return (Math.abs(number) < 0.0005 ? 0 : number).toFixed(3);
   }
 
-  function renderAmrPanel() {
-    if (!el.amrList || !el.amrResize) return;
-    const amr = state.amr;
-    if (!amr || !amr.layers.length) {
-      el.amrResize.value = "0";
-      el.amrList.innerHTML = `<div class="item-row"><span class="item-meta">No amr_in.dat loaded</span></div>`;
-      return;
-    }
-    el.amrResize.value = String(amr.resize ?? 0);
-    el.amrList.innerHTML = amr.layers.map((layer, layerIndex) => {
-      const color = amrColor(layerIndex);
-      const blocks = layer.blocks.map((block, blockIndex) => `
-        <section class="axis-group" data-amr-block="${layerIndex}:${blockIndex}">
-          <h3>Block ${escapeHtml(block.id)}</h3>
-          <div class="grid three">
-            <label>ID<input data-amr-field="id" type="number" step="1" value="${formatControlNumber(block.id)}"></label>
-            <label>Parent<input data-amr-field="parent" type="number" step="1" value="${formatControlNumber(block.parent)}"></label>
-            <label>Moving<input data-amr-field="moving" type="number" min="0" step="1" value="${formatControlNumber(block.moving)}"></label>
-          </div>
-          <div class="grid three">
-            <label>Start X<input data-amr-field="start.0" type="number" step="0.01" value="${formatControlNumber(block.start[0])}"></label>
-            <label>Start Y<input data-amr-field="start.1" type="number" step="0.01" value="${formatControlNumber(block.start[1])}"></label>
-            <label>Start Z<input data-amr-field="start.2" type="number" step="0.01" value="${formatControlNumber(block.start[2])}"></label>
-          </div>
-          <div class="grid three">
-            <label>End X<input data-amr-field="end.0" type="number" step="0.01" value="${formatControlNumber(block.end[0])}"></label>
-            <label>End Y<input data-amr-field="end.1" type="number" step="0.01" value="${formatControlNumber(block.end[1])}"></label>
-            <label>End Z<input data-amr-field="end.2" type="number" step="0.01" value="${formatControlNumber(block.end[2])}"></label>
-          </div>
-        </section>
-      `).join("");
-      return `
-        <section class="amr-layer">
-          <h3><span class="amr-swatch" style="background:${color}"></span>Layer ${escapeHtml(layer.layer)}</h3>
-          ${blocks || `<div class="item-row"><span class="item-meta">No blocks</span></div>`}
-        </section>
-      `;
-    }).join("");
-    el.amrList.querySelectorAll("input").forEach((input) => {
-      input.addEventListener("input", updateAmrFromControls);
-    });
-  }
-
-  function updateAmrFromControls() {
-    if (!state.amr) return;
-    state.amr.resize = Math.trunc(numValue(el.amrResize, 0));
-    el.amrList.querySelectorAll("[data-amr-block]").forEach((section) => {
-      const [layerIndex, blockIndex] = String(section.dataset.amrBlock || "").split(":").map((value) => Number(value));
-      const block = state.amr.layers[layerIndex] && state.amr.layers[layerIndex].blocks[blockIndex];
-      if (!block) return;
-      section.querySelectorAll("[data-amr-field]").forEach((input) => {
-        const field = input.dataset.amrField || "";
-        const value = field === "id" || field === "parent" || field === "moving"
-          ? Math.trunc(numValue(input, 0))
-          : numValue(input, 0);
-        if (field === "id") block.id = value;
-        else if (field === "parent") block.parent = value;
-        else if (field === "moving") block.moving = value;
-        else if (field.startsWith("start.")) block.start[Number(field.split(".")[1])] = value;
-        else if (field.startsWith("end.")) block.end[Number(field.split(".")[1])] = value;
+  function markAmrEdited(amr) {
+    state.amr = amr;
+    if (!state.amrDirty) {
+      [el.copyAmr, el.removeAmr].forEach(list => {
+        list.querySelectorAll("input:checked").forEach(input => { input.checked = false; });
       });
-    });
+    }
+    state.amrDirty = true;
+    updateAmrActions();
     recomputeBounds();
     updateStats();
     requestDraw();
   }
 
-  async function saveAmr() {
-    if (!state.amr) {
-      setStatus("No AMR data to save.");
-      return;
-    }
+  function updateAmrActions() {
+    const activeCase = state.loadedCaseDir && el.caseDir.value.trim() === state.loadedCaseDir;
+    const busy = Boolean(state.amrRequest || state.caseLoading || state.bodyEditBusy);
+    const locked = !activeCase || !state.treeApiReady || busy || !!state.amrError;
+    const changedOnDisk = state.amrDirty && (state.savedAmr?.revision ?? null) !== state.amrRevision;
+    el.amrList.inert = locked;
+    el.amrResize.disabled = locked;
+    el.saveAmr.disabled = locked || !state.amrDirty || changedOnDisk;
+    document.getElementById("reloadAmr").disabled = !activeCase || busy;
+    el.loadCase.disabled = busy;
+    el.copyAmr.disabled = el.removeAmr.disabled = locked || state.amrDirty;
+    const summary = amrSummary();
+    const action = changedOnDisk ? "The saved AMR changed on disk. Reload AMR to discard this draft."
+      : "Save AMR to use the draft in Geometry, or Reload AMR to discard it.";
+    document.getElementById("amrStatus").textContent = state.amrError || state.amrRequest ||
+      [summary, state.amrDirty && action].filter(Boolean).join(". ");
+    const geometryStatus = document.getElementById("geometryAmrStatus");
+    geometryStatus.hidden = !state.amrDirty;
+    geometryStatus.textContent = state.amrDirty ? `${summary}. ${action}` : "";
+  }
+
+  function renderAmrPanel(selectedId) {
+    el.amrResize.value = String(state.amr?.resize ?? 0);
+    amrTree.render(state.amr, selectedId);
+    updateAmrActions();
+  }
+
+  async function reloadAmr() {
+    if (document.getElementById("reloadAmr").disabled) return;
+    if (state.amrDirty && !window.confirm("Discard the unsaved AMR edits and reload from disk?")) return;
+    const caseDir = state.loadedCaseDir;
+    state.amrRequest = "Reloading…";
+    updateAmrActions();
+    updateBodyActions();
     try {
-      updateAmrFromControls();
-      const result = await postJson("/api/amr/save", { case_dir: el.caseDir.value.trim(), amr: state.amr });
-      state.amr = normalizeAmr(result.amr);
-      addLoadedFile("amr", "amr_in.dat", "case AMR");
+      const data = await fetchJson(`/api/amr?case_dir=${encodeURIComponent(caseDir)}`);
+      if (caseDir !== state.loadedCaseDir) return;
+      if (!data.ok && data.error !== "Missing amr_in.dat") throw new Error(data.error);
+      state.amr = data.ok ? normalizeAmr(data) : null;
+      state.amrRevision = data.revision ?? null;
+      state.amrError = "";
+      state.amrDirty = false;
+      state.selectedAmrBlock = null;
+      showSavedAmrBlocks(data.ok ? data : null);
+      if (data.ok) addLoadedFile("amr", "amr_in.dat", "case AMR");
+      else state.loadedFiles = state.loadedFiles.filter(item => item.id !== "amr");
       renderLoadedFiles();
       renderAmrPanel();
+      recomputeBounds();
+      updateStats();
+      requestDraw();
+    } catch (err) {
+      setStatus(`Reload AMR failed: ${cleanErrorMessage(err)}`);
+    } finally {
+      state.amrRequest = "";
+      updateAmrActions();
+      updateBodyActions();
+    }
+  }
+
+  async function saveAmr() {
+    if (el.saveAmr.disabled || !amrTree.valid()) return;
+    const caseDir = state.loadedCaseDir;
+    state.amrRequest = "Saving…";
+    updateAmrActions();
+    updateBodyActions();
+    try {
+      const amr = { ...state.amr, revision: state.amrRevision };
+      const result = await postJson("/api/amr/save", { case_dir: caseDir, amr });
+      if (state.loadedCaseDir !== caseDir) return;
+      const selectedId = state.selectedAmrBlock?.id;
+      state.amr = normalizeAmr(result.amr);
+      state.amrRevision = result.amr.revision;
+      state.amrDirty = false;
+      showSavedAmrBlocks(result.amr);
+      addLoadedFile("amr", "amr_in.dat", "case AMR");
+      renderLoadedFiles();
+      renderAmrPanel(selectedId);
+      requestDraw();
       setStatus(`AMR saved: ${result.path || "amr_in.dat"}`);
     } catch (err) {
-      setStatus(`Save AMR failed: ${err.message || err}`);
+      setStatus(`Save AMR failed: ${cleanErrorMessage(err)}`);
+    } finally {
+      state.amrRequest = "";
+      updateAmrActions();
+      updateBodyActions();
     }
   }
 
@@ -1506,6 +1625,173 @@
     return Array.from(el.bodyList.querySelectorAll("[data-body-id]:checked")).map((node) => Number(node.dataset.bodyId));
   }
 
+  function canEditBodySlots() {
+    return Boolean(state.treeApiReady && state.surface && state.surfaceRevision && !state.bodyEditBusy
+      && !state.caseLoading && !state.amrRequest && state.loadedCaseDir === el.caseDir.value.trim());
+  }
+
+  function updateBodyActions() {
+    const ready = canEditBodySlots();
+    const hint = document.getElementById("bodyOrderHint");
+    let message = "Drag a body onto its new numbered row or between rows. On touchscreens use its grip. With a checkbox focused, Alt+↑ or Alt+↓ moves one place.";
+    if (!state.surface || state.surface.bodies.length < 2) message = "Load a case with two or more bodies to reorder them.";
+    else if (state.loadedCaseDir !== el.caseDir.value.trim()) message = "Load the case at this path to reorder its bodies.";
+    else if (!state.surfaceRevision) message = state.pendingGeometryFile
+      ? "Import the dropped surface into the case to enable body reordering."
+      : "Reload the case to enable body reordering. If this persists, restart the console server.";
+    hint.textContent = message;
+    el.swapBodySlots.disabled = !ready || state.selectedBodies.size !== 2;
+    el.swapBodySlots.title = "Select two bodies to exchange their solver numbers";
+    el.duplicateBodies.disabled = !ready || !state.selectedBodies.size;
+    el.removeBodies.disabled = !ready || !state.selectedBodies.size || !state.coordinatedRemoveReady;
+    const removeHint = document.getElementById("removeBodiesHint");
+    removeHint.hidden = !state.loadedCaseDir || state.coordinatedRemoveReady;
+    removeHint.textContent = removeHint.hidden ? "" : "Restart the console server and reload this case to enable coordinated removal.";
+    el.bodyList.querySelectorAll("[data-body-slot]").forEach(row => {
+      row.dataset.reorderable = String(ready && state.surface.bodies.length > 1);
+    });
+  }
+
+  function bindBodyOrdering() {
+    const list = el.bodyList;
+    let revision = null;
+    const clearTarget = () => list.querySelector("[data-insert]")?.removeAttribute("data-insert");
+    function insertion(source, hit, event) {
+      if (!hit || !list.contains(source) || revision !== state.surfaceRevision || !canEditBodySlots()) return null;
+      const sourceSlot = Number(source.dataset.bodySlot);
+      const row = hit.closest("[data-body-slot]");
+      if (row) {
+        const destination = Number(row.dataset.bodySlot);
+        return { row, destination, after: destination > sourceSlot };
+      }
+      // A gap points to the slot immediately before the next row.
+      const rows = Array.from(list.querySelectorAll("[data-body-slot]"));
+      const next = rows.find(item => event.clientY < item.getBoundingClientRect().top);
+      const gap = next ? Number(next.dataset.bodySlot) : rows.length + 1;
+      return { row: next || rows[rows.length - 1], after: !next, destination: gap - Number(sourceSlot < gap) };
+    }
+    window.PicarPointerDrag.bind(list, {
+      source(element) {
+        const row = element.closest('[data-body-slot][data-reorderable="true"]');
+        if (!row || element.closest("input") || !canEditBodySlots()) return null;
+        revision = state.surfaceRevision;
+        return row;
+      },
+      over(source, hit, event) {
+        const target = insertion(source, hit, event);
+        clearTarget();
+        if (target && target.destination !== Number(source.dataset.bodySlot)) {
+          target.row.dataset.insert = target.after ? "after" : "before";
+        }
+      },
+      drop(source, hit, event) {
+        const target = insertion(source, hit, event);
+        const slot = Number(source.dataset.bodySlot);
+        if (target && target.destination !== slot) editBodySlots("move", [slot], target.destination);
+      },
+      clear: clearTarget,
+    });
+    list.addEventListener("keydown", event => {
+      if (!event.altKey || !["ArrowUp", "ArrowDown"].includes(event.key) || !canEditBodySlots()) return;
+      const slot = Number(event.target.dataset.bodyId);
+      if (!slot) return;
+      event.preventDefault();
+      const destination = slot + (event.key === "ArrowUp" ? -1 : 1);
+      if (destination >= 1 && destination <= state.surface.bodies.length) {
+        editBodySlots("move", [slot], destination);
+      }
+    });
+  }
+
+  function showSavedAmrBlocks(amr) {
+    state.savedAmr = amr || null;
+    const options = (amr?.layers || []).flatMap(layer => layer.blocks.map(block =>
+      `<label><input type="checkbox" value="${Number(block.id)}"> Layer ${Number(layer.layer)} · Block ${Number(block.id)} · Parent ${Number(block.parent)}</label>`));
+    for (const list of [el.copyAmr, el.removeAmr]) {
+      list.querySelector("div").innerHTML = options.join("");
+      list.hidden = !options.length;
+    }
+  }
+
+  function checkedAmrIds(list) {
+    return Array.from(list.querySelectorAll("input:checked"), input => Number(input.value));
+  }
+
+  async function editBodySlots(operation, ids = selectedBodyIds(), destination = null) {
+    if (!canEditBodySlots()) return;
+    const duplicate = operation === "duplicate";
+    const previousSelection = selectedBodyIds();
+    const includeFort = document.getElementById(duplicate ? "copyForts" : "swapSlotForts").checked;
+    const payload = { case_dir: state.loadedCaseDir, revision: state.surfaceRevision,
+      body_ids: ids, include_fort: includeFort, fort_start: Number(el.syncFortStart.value) };
+    if (operation === "move") payload.destination = destination;
+    if (duplicate) {
+      payload.offset = ["copyX", "copyY", "copyZ"].map(id => document.getElementById(id).valueAsNumber);
+      if (!payload.offset.every(Number.isFinite)) {
+        setStatus("Enter a finite X, Y and Z copy offset.");
+        return;
+      }
+      payload.include_probes = document.getElementById("copyProbes").checked;
+      payload.amr_block_ids = checkedAmrIds(el.copyAmr);
+      payload.amr_revision = state.savedAmr?.revision ?? null;
+      if (payload.amr_block_ids.length && state.amrDirty) {
+        setStatus("Save or reload your AMR edits before duplicating saved AMR blocks.");
+        return;
+      }
+    }
+    state.bodyEditBusy = true;
+    updateBodyActions();
+    updateAmrActions();
+    setStatus(duplicate ? "Copying selected bodies…" : "Reordering body numbers…");
+    try {
+      const route = `/api/geometry/${operation}`;
+      let result = await postJson(route, payload);
+      if (result.confirm_type_change) {
+        if (!window.confirm(result.confirm_type_change)) {
+          setStatus("Cancelled body reorder.");
+          return;
+        }
+        result = await postJson(route, { ...payload, allow_type_change: true });
+      }
+      const mapped = Object.entries(duplicate ? result.copies : result.original_ids)
+        .filter(([a, b]) => Number(a) !== b).map(([a, b]) => `${a} → ${b}`).join(", ");
+      const amr = Object.entries(result.amr_copies).map(([a, b]) => `${a} → ${b}`).join(", ");
+      const verb = { swap: "Swapped", move: "Moved", duplicate: "Copied" }[operation];
+      const summary = [`${verb} bodies ${mapped}.`, amr && `AMR blocks ${amr}.`, ...result.warnings].filter(Boolean);
+      if (el.caseDir.value.trim() !== payload.case_dir) {
+        setStatus(`${summary.join("\n")}\nSaved to ${payload.case_dir}.`);
+        return;
+      }
+      if (await loadCase() && state.loadedCaseDir === payload.case_dir) {
+        if (result.surface_revision && result.surface_revision !== state.surfaceRevision) {
+          summary.push("The surface changed again. Select bodies from the refreshed list.");
+        } else {
+          state.selectedBodies = new Set(result.selected_ids);
+          if (operation === "move") {
+            previousSelection.forEach(id => state.selectedBodies.add(result.original_ids[id]));
+          }
+        }
+        renderBodyList();
+        if (duplicate && !state.amrDirty && result.surface_revision === state.surfaceRevision &&
+            result.amr_revision && result.amr_revision === state.savedAmr?.revision) {
+          const copiedBlocks = new Set(Object.values(result.amr_copies));
+          el.removeAmr.querySelectorAll("input").forEach(input => { input.checked = copiedBlocks.has(Number(input.value)); });
+        }
+        if (operation === "move") el.bodyList.querySelector(`[data-body-id="${destination}"]`)?.focus();
+        requestDraw();
+      } else {
+        summary.push("Files saved. Reload the case to refresh the view.");
+      }
+      setStatus(summary.join("\n"));
+    } catch (err) {
+      setStatus(cleanErrorMessage(err));
+    } finally {
+      state.bodyEditBusy = false;
+      updateBodyActions();
+      updateAmrActions();
+    }
+  }
+
   function bodyBounds(body) {
     const min = [Infinity, Infinity, Infinity];
     const max = [-Infinity, -Infinity, -Infinity];
@@ -1574,18 +1860,57 @@
   }
 
   async function removeSelectedBodies() {
+    if (el.removeBodies.disabled || !canEditBodySlots()) return;
     const ids = selectedBodyIds();
-    if (!ids.length) {
-      setStatus("Select at least one body first.");
+    const branches = checkedAmrIds(el.removeAmr);
+    if (!ids.length || (branches.length && state.amrDirty)) return;
+    const fortStart = Number(el.syncFortStart.value);
+    if (!Number.isInteger(fortStart) || fortStart < 1) {
+      setStatus("Choose a positive Fort start in Setup Sync.");
       return;
     }
+    // Walk one layer at a time. A root's parent number refers to the base grid.
+    const affected = new Set(branches);
+    for (const layer of state.savedAmr?.layers || []) {
+      if (layer.layer > 1) {
+        layer.blocks.forEach(block => { if (affected.has(block.parent)) affected.add(block.id); });
+      }
+    }
+    const confirmLines = [
+      `Remove bodies ${ids.join(", ")} from ${state.loadedCaseDir}?`,
+      `Remove their canonical records, marker probes and matching fort files (${ids.map(id => "fort." + (fortStart + id - 1)).join(", ")}).`,
+      affected.size ? `Remove AMR blocks ${[...affected].sort((a, b) => a - b).join(", ")} (including descendants).`
+        : "Keep all saved AMR blocks.",
+      "The remaining entries will be renumbered. This writes the case files.",
+    ];
+    if (!window.confirm(confirmLines.join("\n"))) return;
+    const caseDir = state.loadedCaseDir;
+    state.bodyEditBusy = true;
+    updateBodyActions();
+    updateAmrActions();
+    setStatus("Removing selected bodies…");
     try {
-      await requireGeometryTransformApi();
-      await postJson("/api/geometry/remove-bodies", { case_dir: el.caseDir.value.trim(), body_ids: ids });
-      await loadCase();
-      setStatus(`Removed body ${ids.join(", ")}.`);
+      const result = await postJson("/api/geometry/remove", {
+        case_dir: caseDir, body_ids: ids, revision: state.surfaceRevision, fort_start: fortStart,
+        amr_block_ids: branches, amr_revision: state.savedAmr?.revision ?? null,
+      });
+      const summary = [`Removed bodies ${result.removed_ids.join(", ")}.`];
+      if (result.removed_amr_ids.length) summary.push(`Removed AMR blocks ${result.removed_amr_ids.join(", ")}.`);
+      summary.push(...result.warnings);
+      if (el.caseDir.value.trim() === caseDir && await loadCase() && state.loadedCaseDir === caseDir) {
+        state.selectedBodies = new Set(result.selected_ids);
+        renderBodyList();
+        requestDraw();
+      } else {
+        summary.push(`Saved to ${caseDir}. Reload the case to refresh the view.`);
+      }
+      setStatus(summary.join("\n"));
     } catch (err) {
-      setStatus(`Remove body failed: ${err.message || err}`);
+      setStatus(`Remove bodies failed: ${cleanErrorMessage(err)}`);
+    } finally {
+      state.bodyEditBusy = false;
+      updateBodyActions();
+      updateAmrActions();
     }
   }
 
@@ -1824,6 +2149,7 @@
       loadMeshInputControls();
     }
     if (panelId !== "probePanel") stopProbeEditing();
+    requestDraw();
   }
 
   function buildMeshControls() {
@@ -2486,52 +2812,17 @@
     return Float64Array.from(values.filter(Number.isFinite));
   }
 
-  function parseAmrText(text) {
-    let resize = 0;
-    const layers = [];
-    let currentLayer = null;
-    let expectedBlocks = null;
-    text.split(/\r?\n/).forEach((rawLine) => {
-      const line = rawLine.trim();
-      if (!line) return;
-      const numbers = Array.from(numericTokens(line));
-      if (line.includes("AMR_RESIZE") && numbers.length) {
-        resize = Math.trunc(numbers[0]);
-        return;
-      }
-      if (line.includes("AMR Layer")) {
-        currentLayer = { layer: numbers.length ? Math.trunc(numbers[numbers.length - 1]) : layers.length + 1, blocks: [] };
-        layers.push(currentLayer);
-        expectedBlocks = null;
-        return;
-      }
-      if (!currentLayer) return;
-      if (expectedBlocks === null && numbers.length === 1) {
-        expectedBlocks = Math.trunc(numbers[0]);
-        return;
-      }
-      if (numbers.length < 9) return;
-      currentLayer.blocks.push({
-        id: Math.trunc(numbers[0]),
-        parent: Math.trunc(numbers[1]),
-        start: [numbers[2], numbers[3], numbers[4]],
-        end: [numbers[5], numbers[6], numbers[7]],
-        moving: Math.trunc(numbers[8]),
-      });
-      if (expectedBlocks !== null && currentLayer.blocks.length >= expectedBlocks) expectedBlocks = null;
-    });
-    return normalizeAmr({ resize, layers });
-  }
-
   function normalizeAmr(amr) {
     const rawLayers = Array.isArray(amr && amr.layers) ? amr.layers : [];
     return {
+      ...amr,
       ok: amr && amr.ok !== false,
       path: amr && amr.path ? String(amr.path) : "",
       resize: Math.trunc(Number(amr && amr.resize) || 0),
       layers: rawLayers.map((layer, layerIndex) => ({
         layer: Math.trunc(Number(layer.layer) || layerIndex + 1),
         blocks: Array.isArray(layer.blocks) ? layer.blocks.map((block) => ({
+          ...block,
           id: Math.trunc(Number(block.id) || 0),
           parent: Math.trunc(Number(block.parent) || 0),
           start: vector3(block.start),
@@ -2665,14 +2956,19 @@
   function drawSurface(ctx, rect) {
     const surface = state.surface;
     if (!surface || !surface.bodies.length) return;
-    surface.bodies.forEach((body, bodyIndex) => {
-      const color = bodyIndex % 2 ? "#7a5a2f" : "#0e5f95";
+    // Paint selected geometry last, including copies coincident with their source.
+    const indices = surface.bodies.map((_, i) => i);
+    indices.sort((a, b) => Number(state.selectedBodies.has(a + 1)) - Number(state.selectedBodies.has(b + 1)));
+    indices.forEach(bodyIndex => {
+      const body = surface.bodies[bodyIndex];
+      const selected = state.selectedBodies.has(bodyIndex + 1);
+      const color = selected ? "#c44b0b" : (bodyIndex % 2 ? "#7a5a2f" : "#0e5f95");
       const pointStride = Math.max(1, Math.ceil(body.nodeCount / MAX_SURFACE_POINTS));
       const isInteractive = state.dragging || performance.now() < state.interactingUntil;
       const triangleBudget = isInteractive ? INTERACTIVE_SURFACE_TRIANGLES : MAX_SURFACE_TRIANGLES;
       const triStride = body.elemCount <= triangleBudget ? 1 : Math.ceil(body.elemCount / triangleBudget);
       if (el.showSurfaceLines.checked && body.elemCount) {
-        drawSurfaceTriangleWire(ctx, rect, body, triStride);
+        drawSurfaceTriangleWire(ctx, rect, body, triStride, selected);
       }
       if (el.showSurfacePoints.checked) {
         ctx.fillStyle = color;
@@ -2848,6 +3144,9 @@
         drawBoxEdges(ctx, rect, box, color, 1.5);
       });
     });
+    if (state.selectedAmrBlock && document.getElementById("amrPanel").classList.contains("active")) {
+      drawBoxEdges(ctx, rect, amrBlockBox(state.selectedAmrBlock), "#b4400d", 3);
+    }
   }
 
   function amrBlockBox(block) {
@@ -3003,7 +3302,7 @@
     });
   }
 
-  function drawSurfaceTriangleWire(ctx, rect, body, triStride) {
+  function drawSurfaceTriangleWire(ctx, rect, body, triStride, selected) {
     ctx.beginPath();
     for (let e = 0; e < body.elemCount; e += triStride) {
       const triangle = projectedTriangle(rect, body, e);
@@ -3014,7 +3313,7 @@
       ctx.lineTo(pc.x, pc.y);
       ctx.closePath();
     }
-    ctx.strokeStyle = "rgba(20, 54, 82, 0.24)";
+    ctx.strokeStyle = selected ? "rgba(196, 75, 11, 0.82)" : "rgba(20, 54, 82, 0.24)";
     ctx.lineWidth = (state.dragging || performance.now() < state.interactingUntil) ? 0.28 : 0.32;
     ctx.stroke();
   }
@@ -3399,6 +3698,18 @@
     state.zoomSettleTimer = window.setTimeout(requestDraw, 200);
   }
 
+  function amrSummary() {
+    const count = amr => {
+      const layers = amr?.layers || [];
+      const blocks = layers.reduce((sum, layer) => sum + layer.blocks.length, 0);
+      return `${layers.length} ${layers.length === 1 ? "layer" : "layers"}, ${blocks} ${blocks === 1 ? "block" : "blocks"}`;
+    };
+    if (state.amrDirty) return `AMR draft: ${count(state.amr)} · Saved: ${count(state.savedAmr)}`;
+    if (state.amr) return `Saved AMR: ${count(state.amr)}`;
+    if (state.savedAmr?.ok) return `AMR unloaded · Saved: ${count(state.savedAmr)}`;
+    return "";
+  }
+
   function updateStats() {
     const lines = [];
     if (state.surface) {
@@ -3412,10 +3723,8 @@
       lines.push(`mesh x/y/z    : ${state.mesh.x.length} / ${state.mesh.y.length} / ${state.mesh.z ? state.mesh.z.length : 0}`);
       lines.push(`dense region  : ${state.mesh.denseBox ? "available" : "not found in mesh input"}`);
     }
-    if (state.amr && state.amr.layers.length) {
-      const blockCount = state.amr.layers.reduce((sum, layer) => sum + layer.blocks.length, 0);
-      lines.push(`AMR layers    : ${state.amr.layers.length} layers, ${blockCount} blocks`);
-    }
+    const amr = amrSummary();
+    if (amr) lines.push(amr);
     if (state.probes) {
       lines.push(
         `probes        : marker ${state.probes.plottedMarkerCount}/${state.probes.markerCount}, fluid ${state.probes.fluidCount}`
@@ -3466,12 +3775,13 @@
       const okCount = report.fort.files.filter((item) => item.ok && item.node_match !== false).length;
       lines.push(`fort files: ${okCount}/${report.fort.files.length} matched`);
     }
-    if (report.amr && report.amr.ok) lines.push(`AMR: ${report.amr.layers.length} layers, ${report.amr.block_count || 0} blocks`);
+    const amr = amrSummary();
+    if (amr) lines.push(amr);
     if (report.probes && report.probes.exists) {
       lines.push(`probes: marker ${report.probes.plotted_marker_count || 0}/${report.probes.marker_count || 0}, fluid ${report.probes.fluid_count || 0}`);
     }
     lines.push(`dense region: ${report.mesh && report.mesh.dense_box ? "available" : "not found"}`);
-    lines.push(`validation: ${report.validation.length ? "FAIL" : "PASS"}`);
+    lines.push(`saved case validation: ${report.validation.length ? "FAIL" : "PASS"}`);
     report.validation.forEach((item) => lines.push(`- ${item}`));
     return lines.join("\n");
   }

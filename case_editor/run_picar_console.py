@@ -9,6 +9,7 @@ import sys
 import tempfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from threading import Lock
 from urllib.parse import parse_qs, unquote, urlparse
 
 import numpy as np
@@ -18,6 +19,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from case_editor.amr import parse_amr_text as _parse_amr_text, revision as amr_revision, save_amr  # noqa: E402
+from case_editor.body_operations import edit_bodies, surface_revision  # noqa: E402
 from case_editor.case_project import CaseProject  # noqa: E402
 from case_editor.probe import (  # noqa: E402
     generate_surface_marker_probes,
@@ -41,7 +44,8 @@ from motion.visualize import motion_envelope_frame_indices, motion_points_for_fr
 
 
 STATIC_DIR = Path(__file__).resolve().parent / "console"
-CONSOLE_API_VERSION = "geometry-metrics1"
+CONSOLE_API_VERSION = "body-order-amr-tree-1"
+CASE_WRITE_LOCK = Lock()
 DENSE_UNIFORM_RATIO = 1.05
 DENSE_SPACING_TOLERANCE = 1e-9
 DEFAULT_MESH_INPUT_NAME = "mesh_input_twolayers.dat"
@@ -81,7 +85,8 @@ def make_handler(default_case_dir: Path):
                 return
             try:
                 payload = self._read_json_body()
-                result = _handle_post_api(parsed.path, payload, default_case_dir)
+                with CASE_WRITE_LOCK:
+                    result = _handle_post_api(parsed.path, payload, default_case_dir)
                 self._send_json(result)
             except Exception as exc:  # pragma: no cover - terminal server guard
                 self._send_json({"ok": False, "error": str(exc)}, status=400)
@@ -102,6 +107,9 @@ def make_handler(default_case_dir: Path):
                         "geometry_transform": True,
                         "geometry_yz_swap": True,
                         "geometry_metrics": True,
+                        "geometry_body_edits": True,
+                        "geometry_coordinated_remove": True,
+                        "body_order_and_amr_tree": True,
                         "fort_preview": True,
                         "fort_import": True,
                         "fort_resample": True,
@@ -214,13 +222,21 @@ def _handle_post_api(path: str, payload: dict[str, object], default_case_dir: Pa
         _shift_mesh(mesh, _payload_mesh_origin(payload))
         write_mesh(case_dir, mesh, include_index=True)
         return {"ok": True, "input_path": str(out), "mesh": _mesh_payload(mesh), "report": _case_report(case_dir)}
+    if path == "/api/amr/parse":
+        text = payload.get("text")
+        if not isinstance(text, str):
+            raise ValueError("Missing AMR file text")
+        target = case_dir / "amr_in.dat"
+        parsed = _parse_amr_text(text)
+        return {**parsed, "ok": True, "source_text": text,
+                "revision": amr_revision(target.read_bytes() if target.is_file() else None)}
     if path == "/api/amr/save":
         amr = payload.get("amr")
         if not isinstance(amr, dict):
             raise ValueError("Missing AMR payload")
         case_dir.mkdir(parents=True, exist_ok=True)
         out = case_dir / "amr_in.dat"
-        out.write_text(_format_amr_payload(amr), encoding="utf-8")
+        save_amr(out, amr)
         return {"ok": True, "path": str(out), "amr": _amr_payload(case_dir)}
     if path == "/api/probes/generate":
         return _generate_probe_payload(case_dir, payload)
@@ -270,6 +286,8 @@ def _handle_post_api(path: str, payload: dict[str, object], default_case_dir: Pa
         return _transform_surface_payload(case_dir, payload)
     if path == "/api/geometry/metrics":
         return _geometry_metrics_payload(case_dir, payload)
+    if path in ("/api/geometry/swap", "/api/geometry/move", "/api/geometry/duplicate", "/api/geometry/remove"):
+        return edit_bodies(case_dir, path.rsplit("/", 1)[1], payload)
     if path == "/api/geometry/swap-yz-fort":
         return _swap_yz_surface_fort_payload(case_dir, payload)
     if path == "/api/geometry/remove-bodies":
@@ -432,6 +450,8 @@ def _case_report(case_dir: Path) -> dict[str, object]:
         validation = [str(exc)]
     payload: dict[str, object] = {
         "case_dir": str(case_dir),
+        "body_order_and_amr_tree": True,
+        "geometry_coordinated_remove": True,
         "validation": validation,
         "surface": None,
         "mesh": None,
@@ -442,9 +462,11 @@ def _case_report(case_dir: Path) -> dict[str, object]:
     surface_bodies = []
     surface_path = case_dir / "unstruc_surface_in.dat"
     if surface_path.exists():
+        revision = surface_revision(surface_path)
         surface_bodies = read_surface(surface_path)
         payload["surface"] = {
             "path": str(surface_path),
+            "revision": revision,
             "bodies": _json_ready(summarize_surface(surface_bodies)),
             "errors": validate_surface(surface_bodies),
         }
@@ -630,7 +652,9 @@ def _amr_payload(case_dir: Path) -> dict[str, object]:
     path = case_dir / "amr_in.dat"
     if not path.exists():
         return {"ok": False, "path": str(path), "layers": [], "block_count": 0, "error": "Missing amr_in.dat"}
-    payload = _parse_amr_text(path.read_text(encoding="utf-8", errors="replace"))
+    raw = path.read_bytes()
+    payload = _parse_amr_text(raw.decode("utf-8", errors="surrogateescape"))
+    payload["revision"] = amr_revision(raw)
     payload["ok"] = True
     payload["path"] = str(path)
     payload["block_count"] = sum(len(layer["blocks"]) for layer in payload["layers"])
@@ -676,97 +700,6 @@ def _sync_plan_payload(plan) -> dict[str, object]:
         "written_files": [str(path) for path in plan.written_files],
         "has_errors": plan.has_errors,
     }
-
-
-def _parse_amr_text(text: str) -> dict[str, object]:
-    lines = text.splitlines()
-    resize = 0
-    layers: list[dict[str, object]] = []
-    current_layer: dict[str, object] | None = None
-    expected_blocks: int | None = None
-
-    for raw_line in lines:
-        line = raw_line.strip()
-        if not line:
-            continue
-        numbers = _amr_numbers(line)
-        if "AMR_RESIZE" in line and numbers:
-            resize = int(numbers[0])
-            continue
-        if "AMR Layer" in line:
-            layer_number = int(numbers[-1]) if numbers else len(layers) + 1
-            current_layer = {"layer": layer_number, "blocks": []}
-            layers.append(current_layer)
-            expected_blocks = None
-            continue
-        if current_layer is None:
-            continue
-        if expected_blocks is None and len(numbers) == 1:
-            expected_blocks = int(numbers[0])
-            continue
-        if len(numbers) < 9:
-            continue
-        block = {
-            "id": int(numbers[0]),
-            "parent": int(numbers[1]),
-            "start": [float(numbers[2]), float(numbers[3]), float(numbers[4])],
-            "end": [float(numbers[5]), float(numbers[6]), float(numbers[7])],
-            "moving": int(numbers[8]),
-        }
-        current_layer["blocks"].append(block)
-        if expected_blocks is not None and len(current_layer["blocks"]) >= expected_blocks:
-            expected_blocks = None
-
-    return {"resize": resize, "layers": layers}
-
-
-def _amr_numbers(text: str) -> list[float]:
-    import re
-
-    return [float(item.replace("D", "E").replace("d", "e")) for item in re.findall(r"[+-]?(?:\d+\.?\d*|\.\d+)(?:[eEdD][+-]?\d+)?", text)]
-
-
-def _format_amr_payload(payload: dict[str, object]) -> str:
-    resize = int(payload.get("resize") or 0)
-    raw_layers = payload.get("layers") or []
-    if not isinstance(raw_layers, list):
-        raise ValueError("AMR layers must be a list")
-    lines = [
-        f"{resize}               AMR_RESIZE (0 do not resize, 1 use the closest multigrid-able size, 2 use a larger multigrid-able size)",
-        "",
-        "Block ID | Parent Block\t| Point_start \tPoint_end|AMR_moving",
-    ]
-    for layer_index, raw_layer in enumerate(raw_layers, start=1):
-        if not isinstance(raw_layer, dict):
-            raise ValueError("Each AMR layer must be an object")
-        layer_number = int(raw_layer.get("layer") or layer_index)
-        raw_blocks = raw_layer.get("blocks") or []
-        if not isinstance(raw_blocks, list):
-            raise ValueError("AMR layer blocks must be a list")
-        lines.append(f"======================== AMR Layer {layer_number} ===========================================")
-        lines.append(str(len(raw_blocks)))
-        for raw_block in raw_blocks:
-            if not isinstance(raw_block, dict):
-                raise ValueError("Each AMR block must be an object")
-            start = raw_block.get("start")
-            end = raw_block.get("end")
-            if not isinstance(start, list) or not isinstance(end, list) or len(start) != 3 or len(end) != 3:
-                raise ValueError("AMR block start/end must be 3-value lists")
-            block_id = int(raw_block.get("id") or 0)
-            parent = int(raw_block.get("parent") or 0)
-            moving = int(raw_block.get("moving") or 0)
-            values = [float(item) for item in start + end]
-            lines.append(
-                f"{block_id}\t{parent}\t"
-                f"{_format_amr_number(values[0])} {_format_amr_number(values[1])} {_format_amr_number(values[2])}\t\t"
-                f"{_format_amr_number(values[3])} {_format_amr_number(values[4])} {_format_amr_number(values[5])}\t\t"
-                f"{moving}"
-            )
-    return "\n".join(lines) + "\n"
-
-
-def _format_amr_number(value: float) -> str:
-    return f"{float(value):.10g}"
 
 
 def _transform_surface_payload(case_dir: Path, payload: dict[str, object]) -> dict[str, object]:
