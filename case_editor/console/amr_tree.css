@@ -59,3 +59,26 @@
 .amr-node[data-insert=before] { border-top-color: var(--accent); box-shadow: inset 0 2px var(--accent); }
 .amr-node[data-insert=after] { border-bottom-color: var(--accent); box-shadow: inset 0 -2px var(--accent); }
 .amr-editor { min-width: 0; }
+.amr-settings-heading { display: flex; gap: 6px; align-items: center; justify-content: space-between; }
+.amr-settings-heading button, #amrOptimization button { font-size: 12px; padding: 5px 8px; }
+#amrOptimization:not([hidden]) {
+  display: grid; gap: 8px; min-width: 0;
+  border-top: 1px solid var(--rule); padding-top: 10px;
+}
+#amrOptimization h3 { font-size: 14px; margin: 0; }
+.amr-axis-options {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(50px, auto);
+  gap: 5px 8px; align-items: center; font-size: 12px;
+}
+.amr-axis-options span { color: #475967; }
+.amr-axis-options select, .amr-axis-options input { width: 100%; min-width: 0; }
+#amrOptimization [data-report] { display: grid; gap: 8px; overflow-x: auto; }
+#amrOptimization [data-status]:empty, #amrOptimization [data-report]:empty { display: none; }
+#amrOptimization details { font-size: 12px; border-top: 1px solid var(--rule); padding-top: 4px; }
+#amrOptimization summary { cursor: pointer; }
+#amrOptimization table { width: 100%; font-size: 12px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+#amrOptimization caption { text-align: left; font-weight: 600; padding: 5px 0; }
+#amrOptimization .amr-limit { margin: 0; padding-left: 6px; border-left: 2px solid #af620e; font-size: 12px; }
+#amrOptimization td { overflow-wrap: anywhere; }
+#amrOptimization td, #amrOptimization th { text-align: right; padding: 3px; border-bottom: 1px solid var(--rule); }
+#amrOptimization td:first-child, #amrOptimization th:first-child { text-align: left; }

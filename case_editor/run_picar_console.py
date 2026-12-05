@@ -110,6 +110,8 @@ def make_handler(default_case_dir: Path):
                         "geometry_body_edits": True,
                         "geometry_coordinated_remove": True,
                         "body_order_and_amr_tree": True,
+                        "amr_optimization": True,
+                        "amr_hierarchy_optimization": True,
                         "fort_preview": True,
                         "fort_import": True,
                         "fort_resample": True,
@@ -228,6 +230,25 @@ def _handle_post_api(path: str, payload: dict[str, object], default_case_dir: Pa
         _shift_mesh(mesh, _payload_mesh_origin(payload))
         write_mesh(case_dir, mesh, include_index=True)
         return {"ok": True, "input_path": str(out), "mesh": _mesh_payload(mesh), "report": _case_report(case_dir)}
+    if path == "/api/amr/optimize":
+        from case_editor.amr_hierarchy import optimize_hierarchy
+
+        amr = payload.get("amr")
+        if not isinstance(amr, dict):
+            raise ValueError("Missing AMR draft")
+        mesh = read_mesh(case_dir, require_z=False)
+        grid = {name: axis.values if axis is not None else []
+                for name, axis in zip("xyz", (mesh.x, mesh.y, mesh.z))}
+        mesh_input = _mesh_input_payload(case_dir)
+        dense_box = _dense_box_from_params(mesh, mesh_input["params"])
+        source_text = amr.get("source_text")
+        amr_path = case_dir / "amr_in.dat"
+        if source_text is None and amr_path.is_file():
+            source_text = amr_path.read_bytes().decode("utf-8", errors="surrogateescape")
+        result = optimize_hierarchy(amr, payload["block_id"], payload["axes"], grid,
+                                    dense_box, payload.get("min_clearance", 1),
+                                    scope=payload.get("scope", "selected"), source_text=source_text)
+        return {**result, "ok": True, "dense_box": dense_box, "dense_source": mesh_input["source"]}
     if path == "/api/amr/parse":
         text = payload.get("text")
         if not isinstance(text, str):
@@ -457,6 +478,8 @@ def _case_report(case_dir: Path) -> dict[str, object]:
     payload: dict[str, object] = {
         "case_dir": str(case_dir),
         "body_order_and_amr_tree": True,
+        "amr_optimization": True,
+        "amr_hierarchy_optimization": True,
         "geometry_coordinated_remove": True,
         "validation": validation,
         "surface": None,
@@ -1499,6 +1522,10 @@ def _mesh_dense_box(case_dir: Path) -> dict[str, float] | None:
                 continue
     if params is None:
         return None
+    return _dense_box_from_params(mesh, params)
+
+
+def _dense_box_from_params(mesh, params) -> dict[str, float]:
     x_start = float(mesh.x.values[0]) if mesh is not None else 0.0
     y_start = float(mesh.y.values[0]) if mesh is not None else 0.0
     z_start = float(mesh.z.values[0]) if mesh is not None and mesh.z is not None and mesh.z.count > 1 else 0.0

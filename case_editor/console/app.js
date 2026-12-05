@@ -1,6 +1,5 @@
 (function () {
   const inletView = {angleX: 0.36, angleY: -2.12};
-  const MAX_GRID_LINES = 48;
   const MAX_DRAWN_PROBES = 6000;
   const DENSE_UNIFORM_RATIO = 1.05;
   const DENSE_SPACING_TOLERANCE = 1e-9;
@@ -56,6 +55,7 @@
     showAmrRegions: document.getElementById("showAmrRegions"),
     probeLayerControl: document.getElementById("probeLayerControl"),
     showProbes: document.getElementById("showProbes"),
+    meshPreview: document.getElementById("meshPreview"),
     showFullMesh: document.getElementById("showFullMesh"),
     showFortMotion: document.getElementById("showFortMotion"),
     showAxes: document.getElementById("showAxes"),
@@ -186,21 +186,52 @@
     panY: 0,
     dragging: false,
     dragMode: null,
-    interactingUntil: 0,
     lastX: 0,
     lastY: 0,
     framePending: false,
   };
 
+  let optimizerMesh = null;
+  let optimizerAvailable = false;
+  let previewAmrBoxes = new Map();
+  let amrProjectionCache = null;
+  const amrOptimizer = window.PicarAmrOptimizer.create(document.getElementById("amrOptimization"), {
+    preview: (block_id, axes, min_clearance, scope) => postJson("/api/amr/optimize", {
+      case_dir: state.loadedCaseDir, amr: state.amr, block_id, axes, min_clearance, scope,
+    }),
+    apply(draft, id) {
+      markAmrEdited(normalizeAmr(draft));
+      renderAmrPanel(id);
+      setStatus("Optimization applied to the AMR draft. Use Save AMR to write it.");
+    },
+    overlay(boxes) {
+      previewAmrBoxes = new Map((boxes || []).map(box => [box.id, box]));
+      requestDraw();
+    },
+    selected: () => state.selectedAmrBlock,
+    valid: () => amrTree.valid(),
+    unavailable() {
+      if (!optimizerAvailable) return "Restart the console server to load the AMR optimizer.";
+      if (state.caseLoading || state.amrRequest || state.bodyEditBusy ||
+          state.loadedCaseDir !== el.caseDir.value.trim()) return "Load the active case before previewing.";
+      if (!optimizerMesh || !["x", "y", "z"].every((a, i) => optimizerMesh[i] === state.mesh[a])) {
+        return "Load the saved case grid to optimize AMR; the viewport grid has changed.";
+      }
+      if (!state.mesh.x || !state.mesh.y) return "The case needs saved grid coordinates.";
+      return "";
+    },
+  });
   const amrTree = window.PicarAmrTree.create(el.amrList, {
     onChange: markAmrEdited,
     onError: setStatus,
+    onOptimize: block => amrOptimizer.open(block),
     getBounds() {
       const box = meshDomainBox();
       return box ? { min: [box.x0, box.y0, box.z0], max: [box.x1, box.y1, box.z1] }
         : (surfaceBounds() || state.bounds);
     },
     onSelect(block) {
+      amrOptimizer.close();
       state.selectedAmrBlock = block;
       requestDraw();
     },
@@ -244,10 +275,15 @@
       el.showDenseRegion,
       el.showAmrRegions,
       el.showProbes,
-      el.showFullMesh,
       el.showFortMotion,
       el.showAxes,
     ].forEach((node) => node.addEventListener("change", requestDraw));
+    for (const [toggle, other] of [[el.showFullMesh, el.meshPreview], [el.meshPreview, el.showFullMesh]]) {
+      toggle.addEventListener("change", () => {
+        if (toggle.checked) other.checked = false;
+        requestDraw();
+      });
+    }
     el.viewport.addEventListener("mousedown", startDrag);
     window.addEventListener("mousemove", drag);
     window.addEventListener("mouseup", () => {
@@ -285,6 +321,7 @@
     bindBodyOrdering();
     el.caseDir.addEventListener("input", updateBodyActions);
     el.caseDir.addEventListener("input", updateAmrActions);
+    el.amrList.addEventListener("input", () => amrOptimizer.invalidate());
     el.swapBodySlots.addEventListener("click", () => editBodySlots("swap"));
     el.duplicateBodies.addEventListener("click", () => editBodySlots("duplicate"));
     el.loadMeshInput.addEventListener("click", loadSelectedMeshInput);
@@ -375,6 +412,7 @@
       }
       el.caseDir.value = report.case_dir || caseDir;
       state.treeApiReady = report.body_order_and_amr_tree === true;
+      optimizerAvailable = report.amr_hierarchy_optimization === true;
       state.coordinatedRemoveReady = report.geometry_coordinated_remove === true;
       document.getElementById("consoleVersionNotice").hidden = state.treeApiReady;
       state.surfaceRevision = null;
@@ -468,6 +506,7 @@
       }
 
       await Promise.all(loads);
+      optimizerMesh = ["x", "y", "z"].map(axis => state.mesh[axis]);
       await loadMeshInputControls({ preview: false });
       state.loadedCaseDir = report.case_dir || caseDir;
       state.surfaceRevision = report.surface?.revision || null;
@@ -506,7 +545,7 @@
   }
 
   async function readFiles(files) {
-    let loadedMeshInput = false;
+    let loadedGrid = false;
     let importedMeshCount = 0;
     for (const file of Array.from(files)) {
       try {
@@ -534,19 +573,21 @@
           fillMeshControls(params);
           state.meshControlsReady = true;
           previewMeshFromControls();
-          loadedMeshInput = true;
           addLoadedFile("mesh-input", file.name, "loaded input");
         } else if (lower.startsWith("xgrid")) {
           const text = await file.text();
           state.mesh.x = parseGridAxis(text);
+          loadedGrid = true;
           addLoadedFile("x", file.name, "dropped grid");
         } else if (lower.startsWith("ygrid")) {
           const text = await file.text();
           state.mesh.y = parseGridAxis(text);
+          loadedGrid = true;
           addLoadedFile("y", file.name, "dropped grid");
         } else if (lower.startsWith("zgrid")) {
           const text = await file.text();
           state.mesh.z = parseGridAxis(text);
+          loadedGrid = true;
           addLoadedFile("z", file.name, "dropped grid");
         } else if (lower === "amr_in.dat" || lower.includes("amr")) {
           if (state.amrRequest || state.caseLoading || state.bodyEditBusy) throw new Error("Wait for the case edit to finish.");
@@ -565,9 +606,11 @@
         setStatus(`Could not load ${file.name}: ${err.message || err}`);
       }
     }
-    if (!loadedMeshInput && state.mesh.x && state.mesh.y) {
+    if (loadedGrid && state.mesh.x && state.mesh.y) {
       state.mesh.denseBox = inferDenseBox();
-      fillMeshControls(paramsFromCurrentGrid());
+      const params = paramsFromCurrentGrid();
+      state.mesh.gridBoundaries = window.PicarGrid.regionBoundaries(params);
+      fillMeshControls(params);
       state.meshControlsReady = true;
     }
     recomputeBounds();
@@ -837,6 +880,8 @@
   }
 
   function markAmrEdited(amr) {
+    amrProjectionCache = null; // The tree editor can mutate the current draft in place.
+    amrOptimizer.invalidate();
     state.amr = amr;
     if (!state.amrDirty) {
       [el.copyAmr, el.removeAmr].forEach(list => {
@@ -854,6 +899,7 @@
     const activeCase = state.loadedCaseDir && el.caseDir.value.trim() === state.loadedCaseDir;
     const busy = Boolean(state.amrRequest || state.caseLoading || state.bodyEditBusy);
     const locked = !activeCase || !state.treeApiReady || busy || !!state.amrError;
+    if (locked) amrOptimizer.close();
     const changedOnDisk = state.amrDirty && (state.savedAmr?.revision ?? null) !== state.amrRevision;
     el.amrList.inert = locked;
     el.amrResize.disabled = locked;
@@ -2185,6 +2231,7 @@
       const query = `?case_dir=${encodeURIComponent(el.caseDir.value.trim())}`;
       const payload = await fetchJson(`/api/mesh-input${query}`);
       fillMeshControls(payload.params);
+      if (payload.ok) state.mesh.gridBoundaries = window.PicarGrid.regionBoundaries(payload.params);
       state.meshControlsReady = true;
       if (preview) previewMeshFromControls();
     } catch (err) {
@@ -2196,6 +2243,7 @@
   }
 
   function selectPanel(panelId) {
+    if (panelId !== "amrPanel") amrOptimizer.close();
     document.querySelectorAll("[data-panel]").forEach((button) => {
       button.classList.toggle("active", button.dataset.panel === panelId);
     });
@@ -2428,6 +2476,7 @@
       const x = readAxisControls("x");
       const y = readAxisControls("y");
       const z = readAxisControls("z");
+      state.mesh.gridBoundaries = window.PicarGrid.regionBoundaries(params);
       state.mesh.denseBox = {
         x0: x.denseStart,
         x1: x.denseEnd,
@@ -2606,11 +2655,14 @@
       if (!health.origin_shift) {
         throw new Error("Backend is still running an old mesh generator API. Stop the console server and restart `python -B picar_console.py` before Generate XYZ.");
       }
-      const result = await postJson("/api/mesh/generate", { case_dir: el.caseDir.value.trim(), params: readMeshParams(), origin: readMeshOrigin() });
+      const params = readMeshParams();
+      const result = await postJson("/api/mesh/generate", { case_dir: el.caseDir.value.trim(), params, origin: readMeshOrigin() });
       if (result.mesh) {
+        state.mesh.gridBoundaries = window.PicarGrid.regionBoundaries(params);
         state.mesh.x = Float64Array.from(result.mesh.x);
         state.mesh.y = Float64Array.from(result.mesh.y);
         state.mesh.z = result.mesh.z.length ? Float64Array.from(result.mesh.z) : null;
+        optimizerMesh = ["x", "y", "z"].map(axis => state.mesh[axis]);
       }
       recomputeBounds();
       requestDraw();
@@ -2747,6 +2799,7 @@
         amr_regions: el.showAmrRegions.checked,
         probes: el.showProbes.checked,
         sampled_grid: el.showFullMesh.checked,
+        mesh_preview: el.meshPreview.checked,
         fort_motion: el.showFortMotion.checked,
         axes_and_ticks: el.showAxes.checked,
       },
@@ -2781,6 +2834,7 @@
       y: mesh.y ? arrayToList(mesh.y) : null,
       z: mesh.z ? arrayToList(mesh.z) : null,
       dense_box: mesh.denseBox || null,
+      region_boundary_indices: mesh.gridBoundaries || null,
     };
   }
 
@@ -3007,7 +3061,7 @@
 
     if (el.showAxes.checked) drawAxesAndTicks(ctx, rect);
     if (el.showMeshBounds.checked) drawMeshBounds(ctx, rect);
-    if (el.showFullMesh.checked) drawSampledGrid(ctx, rect);
+    if (el.showFullMesh.checked || el.meshPreview.checked) drawGridLayer(ctx, rect);
     if (el.showDenseRegion.checked) drawDenseRegion(ctx, rect);
     if (el.showAmrRegions.checked) drawAmrRegions(ctx, rect);
     window.drawPicarSurface(ctx, rect, state.surface, state.bounds, {
@@ -3174,18 +3228,37 @@
     ctx.stroke();
   }
 
+  function displayedAmrBlock(block) {
+    const { x, y, z } = state.mesh;
+    const preview = previewAmrBoxes.get(block.id);
+    if (preview) return preview.before;
+    if (!amrProjectionCache || amrProjectionCache.draft !== state.amr ||
+        amrProjectionCache.x !== x || amrProjectionCache.y !== y || amrProjectionCache.z !== z) {
+      amrProjectionCache = { draft: state.amr, x, y, z,
+        boxes: window.PicarAmrProjection.projectBlocks(state.amr, state.mesh) };
+    }
+    return amrProjectionCache.boxes.get(block.id) || block;
+  }
+
   function drawAmrRegions(ctx, rect) {
     if (!state.amr || !state.amr.layers.length) return;
     state.amr.layers.forEach((layer, layerIndex) => {
       const color = amrColor(layerIndex);
       layer.blocks.forEach((block) => {
-        const box = amrBlockBox(block);
+        const box = amrBlockBox(displayedAmrBlock(block));
         drawBoxFaces(ctx, rect, box, amrFillColor(color));
         drawBoxEdges(ctx, rect, box, color, 1.2);
       });
     });
     if (state.selectedAmrBlock && document.getElementById("amrPanel").classList.contains("active")) {
-      drawBoxEdges(ctx, rect, amrBlockBox(state.selectedAmrBlock), "#b4400d", 3);
+      const selected = displayedAmrBlock(state.selectedAmrBlock);
+      drawBoxEdges(ctx, rect, amrBlockBox(selected), "#b4400d", 3);
+      ctx.save();
+      ctx.setLineDash([6, 4]);
+      for (const box of previewAmrBoxes.values()) {
+        if (box.moved) drawBoxEdges(ctx, rect, amrBlockBox(box.after), "#08745c", 2);
+      }
+      ctx.restore();
     }
   }
 
@@ -3215,16 +3288,15 @@
   const sampledGridCanvas = document.createElement("canvas");
   let sampledGridCache;
 
-  function drawSampledGrid(ctx, rect) {
+  function drawGridLayer(ctx, rect) {
     const { x, y, z } = state.mesh;
     if (!x?.length || !y?.length || !rect.width || !rect.height) return;
-    const preview = state.dragging || performance.now() < state.interactingUntil;
-    const ratio = preview ? 1 : Math.min(window.devicePixelRatio || 1, 2);
-    const key = [rect.width, rect.height, ratio, preview, state.viewMode, state.upAxis,
+    const ratio = Math.min(window.devicePixelRatio || 1, 2);
+    const key = [rect.width, rect.height, ratio, el.meshPreview.checked, state.viewMode, state.upAxis,
       state.angleX, state.angleY, state.panX, state.panY, state.zoom,
       ...state.bounds.min, ...state.bounds.max, state.bounds.span].join("|");
     if (sampledGridCache?.key !== key || sampledGridCache.x !== x ||
-        sampledGridCache.y !== y || sampledGridCache.z !== z) {
+        sampledGridCache.y !== y || sampledGridCache.z !== z || sampledGridCache.boundaries !== state.mesh.gridBoundaries) {
       const layer = sampledGridCanvas;
       const width = Math.max(1, Math.round(rect.width * ratio));
       const height = Math.max(1, Math.round(rect.height * ratio));
@@ -3233,43 +3305,8 @@
       const grid = layer.getContext("2d");
       grid.setTransform(width / rect.width, 0, 0, height / rect.height, 0, 0);
       grid.clearRect(0, 0, rect.width, rect.height);
-      grid.strokeStyle = "rgba(73, 93, 113, 0.20)";
-      grid.lineWidth = 0.5;
-
-      // Orthographic projection is affine. Project the origin and three
-      // axis endpoints once, then add their offsets to place whole grid lines.
-      const axes = [x, y, z?.length ? z : [0]];
-      const origin = axes.map(axis => axis[0]);
-      const corner = projectPoint(rect, ...origin);
-      const hiddenAxis = isPlaneView() ? planeAxes(state.viewMode).d : -1;
-      const vectors = axes.map((axis, i) => {
-        const end = [...origin];
-        end[i] = axis[axis.length - 1];
-        const point = projectPoint(rect, ...end);
-        return [point.x - corner.x, point.y - corner.y];
-      });
-      const offsets = axes.map((axis, i) => {
-        const span = axis[axis.length - 1] - origin[i];
-        if (!span || i === hiddenAxis) return [[0, 0]];
-        const count = preview ? 14 : (i === 2 ? 28 : MAX_GRID_LINES);
-        return Array.from(sample(axis, count), value => {
-          const t = (value - origin[i]) / span;
-          return [t * vectors[i][0], t * vectors[i][1]];
-        });
-      });
-      vectors.forEach(([dx, dy], i) => {
-        if (!dx && !dy) return;
-        for (const a of offsets[(i + 1) % 3]) {
-          grid.beginPath();
-          for (const b of offsets[(i + 2) % 3]) {
-            const sx = corner.x + a[0] + b[0], sy = corner.y + a[1] + b[1];
-            grid.moveTo(sx, sy);
-            grid.lineTo(sx + dx, sy + dy);
-          }
-          grid.stroke();
-        }
-      });
-      sampledGridCache = { key, x, y, z };
+      window.PicarGrid.draw(grid, state.mesh, state.viewMode, p => projectPoint(rect, ...p), rect, el.meshPreview.checked);
+      sampledGridCache = { key, x, y, z, boundaries: state.mesh.gridBoundaries };
     }
     ctx.drawImage(sampledGridCanvas, 0, 0, rect.width, rect.height);
   }
@@ -3528,7 +3565,7 @@
     if (state.amr) {
       state.amr.layers.forEach((layer) => {
         layer.blocks.forEach((block) => {
-          const box = amrBlockBox(block);
+          const box = amrBlockBox(displayedAmrBlock(block));
           add(box.x0, box.y0, box.z0);
           add(box.x1, box.y1, box.z1);
         });
@@ -3758,10 +3795,7 @@
     event.preventDefault();
     state.zoom *= event.deltaY < 0 ? 1.12 : 0.89;
     state.zoom = Math.max(0.05, Math.min(80, state.zoom));
-    state.interactingUntil = performance.now() + 180;
     requestDraw();
-    window.clearTimeout(state.zoomSettleTimer);
-    state.zoomSettleTimer = window.setTimeout(requestDraw, 200);
   }
 
   function amrSummary() {

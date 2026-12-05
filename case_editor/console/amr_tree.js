@@ -140,7 +140,7 @@
     return "";
   }
 
-  function create(container, { onChange, onError, onSelect, getBounds }) {
+  function create(container, { onChange, onError, onSelect, onOptimize, getBounds }) {
     let amr = null;
     let selected = null;
     let nativeSource = null;
@@ -306,11 +306,14 @@
       const block = item.block;
       const panel = document.createElement("section");
       panel.className = "axis-group amr-editor";
-      panel.innerHTML = `<h3>Block ${block.id} settings</h3>
+      panel.innerHTML = `<div class="amr-settings-heading"><h3>Block ${block.id} settings</h3>
+        <button type="button" data-amr-optimize aria-controls="amrOptimization" aria-expanded="false">Optimize AMR</button></div>
         <label class="field">Parent block<select data-amr-parent-select></select></label>
         <div class="grid three" data-amr-scalar></div>
         <div class="grid three" data-amr-corner="start"></div>
         <div class="grid three" data-amr-corner="end"></div>`;
+      const optimize = panel.querySelector("[data-amr-optimize]");
+      optimize.onclick = () => { if (valid()) onOptimize?.(block); };
       const parentSelect = panel.querySelector("select");
       const branch = subtree(amr, block);
       parentSelect.add(new Option("Base grid (Layer 1)", "root"));

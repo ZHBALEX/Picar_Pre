@@ -1,0 +1,48 @@
+! Mesh generator parameters
+1                ! primary length scale
+16               ! domain length in x
+12               ! domain length in y
+12               ! domain length in z
+! ----------------------------------------------------------------------------
+12.104           ! dense-region center in x
+6.024000000000001 ! dense-region center in y
+5.98             ! dense-region center in z
+! ----------------------------------------------------------------------------
+4.608000000000001 ! dense-region length in x
+1.248            ! dense-region length in y
+0.96             ! dense-region length in z
+! ----------------------------------------------------------------------------
+384              ! dense-region interval count in x
+104              ! dense-region interval count in y
+80               ! dense-region interval count in z
+! ----------------------------------------------------------------------------
+0                ! left uniform layer length near dense region
+0                ! right uniform layer length near dense region
+0                ! bottom uniform layer length near dense region
+0                ! top uniform layer length near dense region
+0                ! front uniform layer length near dense region
+0                ! back uniform layer length near dense region
+! ----------------------------------------------------------------------------
+25               ! left stretched interval count
+0                ! left uniform interval count
+0                ! right uniform interval count
+103              ! right stretched interval count
+25               ! bottom stretched interval count
+0                ! bottom uniform interval count
+0                ! top uniform interval count
+31               ! top stretched interval count
+33               ! front stretched interval count
+0                ! front uniform interval count
+0                ! back uniform interval count
+31               ! back stretched interval count
+! ----------------------------------------------------------------------------
+0.9              ! left stretching ratio
+0.6              ! right stretching ratio
+0.9              ! bottom stretching ratio
+0.9              ! top stretching ratio
+0.65             ! front stretching ratio
+0.65             ! back stretching ratio
+! ----------------------------------------------------------------------------
+0.001            ! relaxation factor
+T                ! generate plot
+T                ! preplot

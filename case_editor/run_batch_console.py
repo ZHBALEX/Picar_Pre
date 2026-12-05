@@ -9,7 +9,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlparse
 
 from case_editor.batch_case_setup import create_grouped_cases, flatten_amr_blocks, grouped_preview_payload, parse_body_groups
-from case_editor.run_picar_console import _amr_payload, _mesh_dense_box, _mesh_payload
+from case_editor.run_picar_console import _amr_payload, _dense_box_from_params, _mesh_input_payload, _mesh_payload
 from geometry.unstructure_surface.surface import read_surface
 from mesh.io import read_mesh
 
@@ -21,8 +21,11 @@ BATCH_API_VERSION = "mesh-amr-v7"
 def source_mesh(source: Path) -> dict[str, object] | None:
     mesh_payload = None
     if (source / "xgrid.dat").is_file() and (source / "ygrid.dat").is_file():
-        mesh_payload = _mesh_payload(read_mesh(source, require_z=False))
-        mesh_payload["dense_box"] = _mesh_dense_box(source)
+        mesh = read_mesh(source, require_z=False)
+        params = _mesh_input_payload(source)["params"]
+        mesh_payload = _mesh_payload(mesh)
+        mesh_payload["dense_box"] = _dense_box_from_params(mesh, params)
+        mesh_payload["region_params"] = params
     return mesh_payload
 
 
@@ -50,12 +53,14 @@ def make_handler(default_case: Path):
                 self._json({"ok": True, "app": "Picar Batch Case Setup", "api_version": BATCH_API_VERSION})
                 return
             path = unquote(request_path).lstrip("/") or "index.html"
-            if path == "shared/viewport_core.js":
-                target = Path(__file__).resolve().parent / "console" / "viewport_core.js"
+            if path in ("shared/viewport_core.js", "shared/grid_renderer.js"):
+                target = STATIC_DIR.parent / "console" / Path(path).name
             else:
                 target = (STATIC_DIR / path).resolve()
-            allowed = target == (Path(__file__).resolve().parent / "console" / "viewport_core.js") or STATIC_DIR.resolve() in target.parents
-            if not allowed or not target.is_file():
+                if STATIC_DIR.resolve() not in target.parents:
+                    self.send_error(404)
+                    return
+            if not target.is_file():
                 self.send_error(404)
                 return
             data = target.read_bytes()

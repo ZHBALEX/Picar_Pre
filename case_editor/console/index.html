@@ -40,7 +40,8 @@
           <label><input id="showDenseRegion" type="checkbox" checked> dense region</label>
           <label><input id="showAmrRegions" type="checkbox" checked> AMR layers</label>
           <label id="probeLayerControl"><input id="showProbes" type="checkbox" disabled> probes</label>
-          <label><input id="showFullMesh" type="checkbox"> sampled grid</label>
+          <label><input id="showFullMesh" type="checkbox"> grid lines</label>
+          <label><input id="meshPreview" type="checkbox"> Mesh preview</label>
           <label><input id="showFortMotion" type="checkbox" checked> fort motion</label>
           <label><input id="showAxes" type="checkbox" checked> axes and ticks</label>
         </div>
@@ -293,6 +294,7 @@
           </select>
         </label>
         <div id="amrList" class="item-list"></div>
+        <section id="amrOptimization" aria-label="AMR optimization" hidden></section>
       </section>
       <section id="fortPanel" class="control-panel">
         <h2>Fort</h2>
@@ -401,11 +403,14 @@
     <details><summary>Text values</summary><pre id="checkText"></pre></details>
   </dialog>
   <script src="viewport_core.js?v=3"></script>
+  <script src="grid_renderer.js"></script>
   <script src="surface_renderer.js?v=body-color"></script>
   <script src="quick_check.js"></script>
   <script src="mesh_designer.js?v=3"></script>
   <script src="pointer_drag.js"></script>
   <script src="amr_tree.js"></script>
-  <script src="app.js?v=body-color"></script>
+  <script src="amr_projection.js"></script>
+  <script src="amr_optimizer.js"></script>
+  <script src="app.js?v=grid2"></script>
 </body>
 </html>

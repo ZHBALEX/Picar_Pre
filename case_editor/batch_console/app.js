@@ -1,9 +1,8 @@
 (function () {
   const MAX_POINTS = 35000;
   const INTERACTIVE_POINTS = 8000;
-  const MAX_GRID_LINES = 48;
   const AMR_COLORS = ["#ab493a", "#37749b", "#75618e", "#9b7936", "#42796b", "#8f526e"];
-  const el = Object.fromEntries(["source", "output", "casePrefix", "fortStart", "componentOrder", "loadBodies", "addGroup", "groups", "preview", "create", "cases", "status", "canvas", "showMeshBounds", "showDenseRegion", "showFullMesh", "showAmrRegions", "reset", "top", "iso", "xy", "xz", "yz", "fit"].map(id => [id, document.getElementById(id)]));
+  const el = Object.fromEntries(["source", "output", "casePrefix", "fortStart", "componentOrder", "loadBodies", "addGroup", "groups", "preview", "create", "cases", "status", "canvas", "showMeshBounds", "showDenseRegion", "showFullMesh", "meshPreview", "showAmrRegions", "reset", "top", "iso", "xy", "xz", "yz", "fit"].map(id => [id, document.getElementById(id)]));
   const ctx = el.canvas.getContext("2d");
   const state = {
     staticBodies: [], staticAmrBlocks: [], cases: [], mesh: null, amr: null, bounds: null,
@@ -57,6 +56,7 @@
       el.output.value = result.output_root;
       if (!el.groups.children.length) addGroup("1", "0", "0.1, 0.2, 0.3, 0.4", "0");
       state.mesh = result.mesh || null;
+      if (state.mesh?.region_params) state.mesh.gridBoundaries = window.PicarGrid.regionBoundaries(state.mesh.region_params);
       state.amr = result.amr || null;
       const movingBlocks = result.amr ? result.amr.layers.flatMap(layer => layer.blocks).filter(block => Number(block.moving) !== 0).map(block => block.id) : [];
       const meshText = result.mesh ? `mesh ${result.mesh.x.length}x${result.mesh.y.length}x${Math.max(1, result.mesh.z.length)}` : "no grid";
@@ -88,6 +88,7 @@
       state.staticBodies = result.static_bodies;
       state.staticAmrBlocks = Array.isArray(result.static_amr_blocks) ? result.static_amr_blocks : [];
       state.mesh = result.mesh || null;
+      if (state.mesh?.region_params) state.mesh.gridBoundaries = window.PicarGrid.regionBoundaries(state.mesh.region_params);
       state.amr = result.amr || null;
       const count = Math.max(1, result.cases.length - 1);
       state.cases = result.cases.map((item, index) => ({ ...item, visible: true, opacity: 0.88 - 0.72 * index / count }));
@@ -138,7 +139,7 @@
     const includeBox = box => { includePoint([box.x0, box.y0, box.z0]); includePoint([box.x1, box.y1, box.z1]); };
     state.staticBodies.forEach(include);
     state.cases.forEach(item => item.bodies.forEach(include));
-    if ((el.showMeshBounds.checked || el.showFullMesh.checked) && meshDomainBox()) includeBox(meshDomainBox());
+    if ((el.showMeshBounds.checked || el.showFullMesh.checked || el.meshPreview.checked) && meshDomainBox()) includeBox(meshDomainBox());
     if (el.showDenseRegion.checked && state.mesh && state.mesh.dense_box) includeBox(state.mesh.dense_box);
     if (el.showAmrRegions.checked) {
       state.staticAmrBlocks.forEach(block => includeBox(amrBlockBox(block)));
@@ -164,7 +165,9 @@
     ctx.fillRect(0, 0, rect.width, rect.height);
     if (!state.bounds) return;
     drawBounds(rect);
-    if (el.showFullMesh.checked) drawSampledGrid(rect);
+    if (el.showFullMesh.checked || el.meshPreview.checked) {
+      window.PicarGrid.draw(ctx, state.mesh, state.viewMode, p => project(rect, p), rect, el.meshPreview.checked);
+    }
     if (el.showMeshBounds.checked) drawMeshBounds(rect);
     if (el.showDenseRegion.checked) drawDenseRegion(rect);
     if (el.showAmrRegions.checked) drawAmrRegions(rect);
@@ -239,25 +242,6 @@
     });
   }
 
-  function sample(values, limit) {
-    if (values.length <= limit) return values;
-    const result = [];
-    for (let i = 0; i < limit; i += 1) result.push(values[Math.round(i * (values.length - 1) / (limit - 1))]);
-    return result;
-  }
-
-  function drawLine(rect, a, b) { const p = project(rect, a), q = project(rect, b); ctx.moveTo(p.x,p.y); ctx.lineTo(q.x,q.y); }
-  function drawSampledGrid(rect) {
-    if (!state.mesh || !state.mesh.x || !state.mesh.y) return;
-    const x = state.mesh.x, y = state.mesh.y, z = state.mesh.z && state.mesh.z.length ? state.mesh.z : [0];
-    const xs = sample(x, MAX_GRID_LINES), ys = sample(y, MAX_GRID_LINES), zs = sample(z, Math.min(28, MAX_GRID_LINES));
-    ctx.strokeStyle = "rgba(47,127,193,.20)"; ctx.lineWidth = .5; ctx.beginPath();
-    ys.forEach(yy => zs.forEach(zz => drawLine(rect, [x[0],yy,zz], [x[x.length-1],yy,zz])));
-    xs.forEach(xx => zs.forEach(zz => drawLine(rect, [xx,y[0],zz], [xx,y[y.length-1],zz])));
-    if (state.mesh.z && state.mesh.z.length) xs.forEach(xx => ys.forEach(yy => drawLine(rect, [xx,yy,z[0]], [xx,yy,z[z.length-1]])));
-    ctx.stroke();
-  }
-
   function project(rect, point) {
     return window.PicarViewportCore.projectPoint(rect, state.bounds, { mode: state.viewMode, angleX: state.angleX, angleY: state.angleY, zoom: state.zoom, panX: state.panX, panY: state.panY }, point[0], point[1], point[2]);
   }
@@ -293,6 +277,13 @@
   el.loadBodies.addEventListener("click", loadBodies); el.addGroup.addEventListener("click", () => addGroup());
   el.preview.addEventListener("click", preview); el.create.addEventListener("click", createCases); el.fit.addEventListener("click", fit); el.reset.addEventListener("click", resetView);
   ["top", "iso", "xy", "xz", "yz"].forEach(id => el[id].addEventListener("click", () => setView(id)));
-  [el.showMeshBounds, el.showDenseRegion, el.showFullMesh, el.showAmrRegions].forEach(node => node.addEventListener("change", () => { recomputeBounds(); fit(); }));
+  [el.showMeshBounds, el.showDenseRegion, el.showFullMesh, el.meshPreview, el.showAmrRegions].forEach(node => {
+    node.addEventListener("change", () => {
+      if (node === el.meshPreview && node.checked) el.showFullMesh.checked = false;
+      if (node === el.showFullMesh && node.checked) el.meshPreview.checked = false;
+      recomputeBounds();
+      fit();
+    });
+  });
   loadBodies();
 })();

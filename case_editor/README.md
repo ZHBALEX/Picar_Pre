@@ -137,6 +137,29 @@ be removed.
 The viewport previews edits immediately. **Save AMR** writes the draft to
 `amr_in.dat`. **Reload AMR** restores the saved version.
 
+In a block's settings, **Optimize AMR** defaults to the whole hierarchy.
+It processes parents first, using the saved base grid for roots and the
+resulting refined parent grid for each child. Choose selected-block scope
+to edit a single block. For each axis, choose a fixed face, lock both faces,
+or allow both to move. Set the maximum displacement of each generated face
+in parent cells and the minimum clearance between a block and its parent.
+
+The search selects inclusive parent-cell indices. The actual grid faces
+are the outer grid lines of that span. Movable input coordinates are written
+inside the first and last selected cells so parsing a rounded coordinate on a
+grid line cannot accidentally add a cell. A zero cell displacement can thus
+change the input coordinate while preserving the generated face. Fixed input
+coordinates stay fixed. The preview flags any remaining ambiguous faces,
+checks the generated extents against the dense region and replays the
+serialized AMR rows through the full hierarchy.
+
+The report shows signed start/end movements, predicted node counts and
+coarsening steps. The estimate assumes a minimum of eight bottom cells per
+active axis. The axis details also show how many times the interval count
+divides evenly by two. Both columns of the comparison replay the initial
+grid with resize disabled. **Apply to draft** sets `AMR_RESIZE=0` for the
+whole hierarchy. Use **Save AMR** to write those full-precision coordinates.
+
 ## One-File Example
 
 The easiest entry point is:
