@@ -145,7 +145,7 @@
     output.append(table);
     const line = document.createElement("p");
     line.className = "hint mesh-result-values";
-    line.textContent = `Dense end ${number(values.DenseEnd)} (Δ ${number(values.DenseEnd - d.DenseEnd)}) · d${axis} ${d.Delta}`;
+    line.textContent = `Dense end ${number(values.DenseEnd)} (Δ ${number(values.DenseEnd - d.DenseEnd)}) · d${axis} ${number(report.spacing * d.result.scale)}${report.dense_fallback ? " - total-count fallback" : ""}`;
     output.append(line);
   }
 
@@ -167,8 +167,9 @@
       const scale = params.scale_ref;
       const [low, high] = names[a];
       const before = JSON.stringify(api.getAxis(a));
-      const left = d.LowBase ? d.LowBase + d.Offsets : 0;
-      const right = d.HighBase ? d.HighBase - d.Offsets : 0;
+      const offset = d.LowBase && d.HighBase ? d.Offsets : 0;
+      const left = d.LowBase ? d.LowBase + offset : 0;
+      const right = d.HighBase ? d.HighBase - offset : 0;
       if (![d.LowBase, d.HighBase].every(base => Number.isSafeInteger(base) && base >= 0 && base % 2 === 0)) {
         throw new Error("Stretch bases must be nonnegative even counts.");
       }
@@ -186,13 +187,13 @@
       const result = await api.post("/api/mesh/autofill", {
         case_dir: api.caseDir(), params, axis: a, ideal_delta: d.Delta,
         max_dense_change: d.DenseChange / 100, max_side_change: d.SideChange / 100,
-        low_offset: d.Offsets, high_offset: -d.Offsets,
+        low_offset: offset, high_offset: -offset,
       });
       if (drafts[a] !== d || revision !== d.revision) return;
       const p = result.params;
       const q = result.report.quality;
-      if (q.dense.odd > 15 || q.total.odd > 20) {
-        throw new Error(`Invalid result: dense odd ${q.dense.odd} (max 15), total odd ${q.total.odd} (max 20).`);
+      if (q.total.odd > 20) {
+        throw new Error(`Invalid result: total odd ${q.total.odd} (max 20).`);
       }
       d.result = { report: result.report, before, scale, values: {
         Start: d.Start, DenseStart: d.DenseStart, DenseEnd: d.DenseStart + p[`L${a}_dense`] * scale,

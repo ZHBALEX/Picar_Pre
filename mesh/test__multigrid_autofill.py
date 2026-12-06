@@ -80,7 +80,7 @@ def test_rejects_screenshot_dense_21_total_23():
     try:
         autofill_axis_params(params, "x", .006, max_dense_change=.01, max_side_change=.20)
     except ValueError as exc:
-        assert "dense odd <= 15" in str(exc)
+        assert "total odd <= 20" in str(exc)
     else:
         raise AssertionError("The screenshot's 1% interval has no acceptable dense count")
     result, report = autofill_axis_params(params, "x", .006, max_dense_change=.05)
@@ -125,12 +125,10 @@ def test_long_dense_preset_requires_more_side_intervals():
     params = spreadsheet_params()
     params.update(Lx=26, x_center_dense=15, Lx_dense=10,
                   n_left_stretch=33, n_right_stretch=31)
-    try:
-        autofill_axis_params(params, "x", .006, max_dense_change=.20, max_side_change=.50)
-    except ValueError as exc:
-        assert "total odd <= 20" in str(exc)
-    else:
-        raise AssertionError("32/32 stretch bases give no valid total in this preset")
+    result, report = autofill_axis_params(params, "x", .006, max_dense_change=.20, max_side_change=.50)
+    assert report["dense_fallback"]
+    assert report["quality"]["total"]["odd"] <= 20
+    generate_mesh(result)
 
     params.update(n_left_stretch=65, n_right_stretch=63)
     result, report = autofill_axis_params(params, "x", .006, max_dense_change=.20, max_side_change=.50)
@@ -140,3 +138,21 @@ def test_long_dense_preset_requires_more_side_intervals():
     assert np.isclose(report["dense_start"], 10)
     assert np.isclose(report["dense_end"], 19.216)
     assert generate_mesh(result).x.count == 1665
+
+def test_single_stretch_at_outlet_calculate(tmp_path):
+    params = spreadsheet_params()
+    params.update(Lx=30, x_center_dense=19.99935, Lx_dense=20.0013,
+                  n_left_stretch=84, n_right_stretch=0)
+    for target in (.0033, .00330033):
+        response = _handle_post_api("/api/mesh/autofill", {
+            "params": params, "axis": "x", "ideal_delta": target,
+            "max_dense_change": .40, "max_side_change": .80,
+        }, tmp_path)
+        report = response["report"]
+        result = response["params"]
+        assert report["low_offset"] == report["high_offset"] == 0
+        assert report["dense_fallback"] and report["dense_end"] == 30
+        assert (result["n_left_stretch"], result["Nx_dense"], result["n_right_stretch"]) == (84, 6060, 0)
+        assert report["quality"]["total"]["count"] == 6144
+        assert abs(report["spacing"] / target - 1) < .0002
+        assert generate_mesh(result).x.count == 6145

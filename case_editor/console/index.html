@@ -172,7 +172,7 @@
                 <label>Max dense-end shift (%)<input id="designDenseChange" type="number" min="0" max="100"></label>
                 <label>Max side-count change (%)<input id="designSideChange" type="number" min="0" max="100"></label>
               </div>
-              <p class="hint">Odd remainder limits: Dense ≤15, Total ≤20.</p>
+              <p class="hint">Prefer dense odd &le;15. Require total odd &le;20. Single-sided stretch uses zero offset.</p>
             </details>
             <div class="actions mesh-preset-actions">
               <button id="calculateMeshPreset" type="button">Calculate</button>
@@ -406,7 +406,7 @@
   <script src="grid_renderer.js"></script>
   <script src="surface_renderer.js?v=body-color"></script>
   <script src="quick_check.js"></script>
-  <script src="mesh_designer.js?v=3"></script>
+  <script src="mesh_designer.js?v=4"></script>
   <script src="pointer_drag.js"></script>
   <script src="amr_tree.js"></script>
   <script src="amr_projection.js"></script>

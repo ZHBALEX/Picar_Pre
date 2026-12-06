@@ -121,13 +121,12 @@ Apply or Reset Preset before Save Input or Generate XYZ. The dense start is fixe
 by the preset; only the tail moves during calculation. Domain bounds are preset
 inputs and remain fixed during the search. Target spacings are independent.
 
-Dense odd remainder <=15 and total interval odd remainder <=20 are hard filters.
-Among valid candidates, the ranking is strictly dense odd remainder, total odd
-remainder, then absolute tail displacement from the preset. Side-count movement
-and side-base quality only break remaining ties. There is no fallback to a
-result that violates the hard filters or movement limits. For example, length 4
-and spacing 0.006 with a 1% tail limit has no valid dense count: 672 has odd
-remainder 21 and is rejected. Increasing the limit is an explicit user choice.
+The preset first searches for dense odd remainder <=15 and total odd
+remainder <=20. If this fails, it keeps the total limit and selects the dense
+count closest to the target spacing. A single stretch side uses zero offset.
+When the dense end is pinned to the domain end with no remaining layers,
+the preset holds both dense endpoints and allows up to 0.1% spacing error.
+The result displays the achieved spacing.
 
 The search uses even preferred side bases with odd remainders up to 21, and
 considers all such side candidates within the allowed count-change range

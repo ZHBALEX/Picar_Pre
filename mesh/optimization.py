@@ -118,8 +118,15 @@ def autofill_axis_params(
     dense_candidates = [n for n in preferred_count_candidates(math.ceil(target * (1 + max_dense_change)) + 1)
                         if n % 2 == 0 and count_quality(n).odd_remainder <= 15
                         and abs(n * ideal_delta - length) <= length * max_dense_change + 1e-12]
-    if not dense_candidates:
-        raise ValueError(f"{axis}: no candidate with dense odd <= 15 at this spacing and dense-end limit. Adjust the limit or ideal spacing.")
+    if not params[keys["left_stretch"]] or not params[keys["right_stretch"]]:
+        low_offset = high_offset = 0
+    # A dense band ending at the outlet has no space to absorb rounding.
+    pinned_end = (not params[keys["right_stretch"]] and not params[keys["right_uniform"]]
+                  and math.isclose(start + length, float(params[keys["length"]]), rel_tol=1e-12))
+    if pinned_end:
+        dense_candidates = [n for n in preferred_count_candidates(math.ceil(target / .999))
+                            if n % 2 == 0 and count_quality(n).odd_remainder <= 15
+                            and abs(target / n - 1) <= .001]
 
     # Check all preferred side counts within the selected limit.
     side_specs = [("left_stretch", low_offset), ("left_uniform", 0),
@@ -139,15 +146,21 @@ def autofill_axis_params(
         if not candidates:
             raise ValueError(f"{axis}: no preferred count for {field}; increase allowed side change")
         side_candidates.append(candidates)
+    def valid_length(new_length):
+        for side, extent in (("left", start), ("right", float(params[keys["length"]]) - start - new_length)):
+            stretch = params[keys[side + "_stretch"]]
+            uniform = params[keys[side + "_uniform"]]
+            if extent < -1e-12 or (stretch and extent <= float(params[keys[side + "_length"]])):
+                return False
+            if uniform and extent <= 0:
+                return False
+        return True
+
     best = None
-    has_valid_geometry = False
     for dense in dense_candidates:
-        new_length = dense * ideal_delta
-        trial = dict(params)
-        trial[keys["center"]] = start + new_length / 2
-        if not _axis_geometry_is_valid(trial, keys, new_length):
+        new_length = length if pinned_end else dense * ideal_delta
+        if not valid_length(new_length):
             continue
-        has_valid_geometry = True
         for sides in product(*side_candidates):
             total = dense + sum(written for written, _ in sides)
             if count_quality(total).odd_remainder > 20:
@@ -160,10 +173,29 @@ def autofill_axis_params(
                      -count_quality(dense).factor_twos, dense, sides)
             if best is None or score < best[0]:
                 best = (score, dense, new_length, total, sides)
-    if not has_valid_geometry:
-        raise ValueError(f"{axis}: no candidate fits the domain and side-layer lengths. Check the preset bounds and layer lengths.")
+    fallback = best is None
+    if fallback:
+        upper = math.ceil(target / .999 if pinned_end else target * (1 + max_dense_change))
+        totals = preferred_count_candidates(upper + sum(max(w for w, _ in side) for side in side_candidates),
+                                            tuple(range(1, 20, 2)))
+        for sides in product(*side_candidates):
+            side_total = sum(w for w, _ in sides)
+            for total in totals:
+                dense = total - side_total
+                if dense <= 0:
+                    continue
+                new_length = length if pinned_end else dense * ideal_delta
+                if pinned_end and abs(target / dense - 1) > .001:
+                    continue
+                if abs(new_length - length) > length * max_dense_change + 1e-12 or not valid_length(new_length):
+                    continue
+                movement = sum(abs(w - int(params[keys[field]])) / max(1, int(params[keys[field]]))
+                               for (field, _), (w, _) in zip(side_specs, sides))
+                score = (abs(dense - target), movement, count_quality(total).odd_remainder)
+                if best is None or score < best[0]:
+                    best = (score, dense, new_length, total, sides)
     if best is None:
-        raise ValueError(f"{axis}: no candidate with total odd <= 20 within these preset limits. Adjust the stretch bases, side-count limit, or dense-end limit.")
+        raise ValueError(f"{axis}: no candidate with total odd <= 20 within the spacing, geometry and movement limits.")
     _, dense, new_length, total, sides = best
     result = dict(params)
     result[keys["dense_count"]] = dense
@@ -174,7 +206,7 @@ def autofill_axis_params(
         result[keys[field]] = written
         counts[field] = base
     report = {"axis": axis, "dense_start": start, "dense_end": start + new_length,
-              "old_dense_end": start + length, "spacing": ideal_delta,
+              "old_dense_end": start + length, "spacing": new_length / dense, "dense_fallback": fallback,
               "quality": {name: {"count": n, "twos": count_quality(n).factor_twos,
                                   "odd": count_quality(n).odd_remainder}
                           for name, n in counts.items() if n},
