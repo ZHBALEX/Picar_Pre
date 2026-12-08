@@ -1,8 +1,11 @@
 (function () {
+  const integrated = location.pathname.startsWith("/batch/");
+  const apiBase = integrated ? "/api/batch" : "/api";
+  const params = new URLSearchParams(location.search);
   const MAX_POINTS = 35000;
   const INTERACTIVE_POINTS = 8000;
   const AMR_COLORS = ["#ab493a", "#37749b", "#75618e", "#9b7936", "#42796b", "#8f526e"];
-  const el = Object.fromEntries(["source", "output", "casePrefix", "fortStart", "componentOrder", "loadBodies", "addGroup", "groups", "preview", "create", "cases", "status", "canvas", "showMeshBounds", "showDenseRegion", "showFullMesh", "meshPreview", "showAmrRegions", "reset", "top", "iso", "xy", "xz", "yz", "fit"].map(id => [id, document.getElementById(id)]));
+  const el = Object.fromEntries(["source", "output", "casePrefix", "period", "fortStart", "componentOrder", "loadBodies", "addGroup", "groups", "preview", "create", "cases", "status", "canvas", "showMeshBounds", "showDenseRegion", "showFullMesh", "meshPreview", "showAmrRegions", "reset", "top", "iso", "xy", "xz", "yz", "fit"].map(id => [id, document.getElementById(id)]));
   const ctx = el.canvas.getContext("2d");
   const state = {
     staticBodies: [], staticAmrBlocks: [], cases: [], mesh: null, amr: null, bounds: null,
@@ -19,13 +22,14 @@
       rx: card.querySelector("[data-field=rx]").value.trim(),
       ry: card.querySelector("[data-field=ry]").value.trim(),
       rz: card.querySelector("[data-field=rz]").value.trim(),
+      phase: card.querySelector("[data-field=phase]").value.trim(),
       amr_blocks: card.querySelector("[data-field=amr_blocks]").value.trim(),
     }));
-    return { source_case: el.source.value.trim(), output_root: el.output.value.trim(), case_prefix: el.casePrefix.value.trim(), fort_start: Number(el.fortStart.value), component_order: el.componentOrder.value.trim(), groups };
+    return { steps_per_cycle: el.period.value, source_case: el.source.value.trim(), output_root: el.output.value.trim(), case_prefix: el.casePrefix.value.trim(), fort_start: Number(el.fortStart.value), component_order: el.componentOrder.value.trim(), groups };
   }
 
   async function post(path) {
-    const response = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload()) });
+    const response = await fetch(apiBase + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload()) });
     const result = await response.json();
     if (!response.ok || !result.ok) throw new Error(result.error || response.statusText);
     return result;
@@ -34,7 +38,7 @@
   async function requireCurrentBackend() {
     let response;
     try {
-      response = await fetch("/api/health", { cache: "no-store" });
+      response = await fetch(apiBase + "/health", { cache: "no-store" });
     } catch (error) {
       throw new Error("Cannot reach the batch backend. Restart: python -B batch_console.py <source_case>");
     }
@@ -42,7 +46,7 @@
       throw new Error("The batch backend is outdated. Stop it with Ctrl+C, then restart batch_console.py.");
     }
     const health = await response.json();
-    if (health.api_version !== "mesh-amr-v7") {
+    if (health.api_version !== "phase-v8") {
       throw new Error(`The batch backend is outdated (${health.api_version || "unknown version"}). Stop it with Ctrl+C, then restart batch_console.py.`);
     }
   }
@@ -51,10 +55,11 @@
     setStatus("Reading source bodies...");
     try {
       await requireCurrentBackend();
-      const result = await post("/api/source");
+      const result = await post("/source");
       el.source.value = result.source_case;
       el.output.value = result.output_root;
-      if (!el.groups.children.length) addGroup("1", "0", "0.1, 0.2, 0.3, 0.4", "0");
+      el.period.placeholder = result.steps_per_cycle || "Enter cycle length";
+      if (!el.groups.children.length) addGroup("1");
       state.mesh = result.mesh || null;
       if (state.mesh?.region_params) state.mesh.gridBoundaries = window.PicarGrid.regionBoundaries(state.mesh.region_params);
       state.amr = result.amr || null;
@@ -70,7 +75,7 @@
   function addGroup(bodyIds = "", x = "0", y = "0", z = "0", rx = "0", ry = "0", rz = "0", amrBlocks = "") {
     const card = document.createElement("div");
     card.className = "group-card";
-    card.innerHTML = `<div class="group-head"><label>Body IDs<input data-field="body_ids" value="${escapeHtml(bodyIds)}" placeholder="2-4"></label><button type="button">Remove</button></div><div class="axis-grid"><label>X offsets<input data-field="x" value="${escapeHtml(x)}"></label><label>Y offsets<input data-field="y" value="${escapeHtml(y)}"></label><label>Z offsets<input data-field="z" value="${escapeHtml(z)}"></label></div><div class="axis-grid rotation-grid"><label>RX degrees<input data-field="rx" value="${escapeHtml(rx)}"></label><label>RY degrees<input data-field="ry" value="${escapeHtml(ry)}"></label><label>RZ degrees<input data-field="rz" value="${escapeHtml(rz)}"></label></div><label class="amr-follow">AMR blocks following this translation<input data-field="amr_blocks" value="${escapeHtml(amrBlocks)}" placeholder="blank, moving, all, or 1,3-4"></label>`;
+    card.innerHTML = `<div class="group-head"><label>Body IDs<input data-field="body_ids" value="${escapeHtml(bodyIds)}" placeholder="2-4"></label><button type="button">Remove</button></div><div class="axis-grid"><label>X offsets<input data-field="x" value="${escapeHtml(x)}"></label><label>Y offsets<input data-field="y" value="${escapeHtml(y)}"></label><label>Z offsets<input data-field="z" value="${escapeHtml(z)}"></label></div><div class="axis-grid rotation-grid"><label>RX degrees<input data-field="rx" value="${escapeHtml(rx)}"></label><label>RY degrees<input data-field="ry" value="${escapeHtml(ry)}"></label><label>RZ degrees<input data-field="rz" value="${escapeHtml(rz)}"></label></div><label>Phase offset (degrees)<input data-field="phase" value="0"></label><label class="amr-follow">AMR blocks following this translation<input data-field="amr_blocks" value="${escapeHtml(amrBlocks)}" placeholder="blank, moving, all, or 1,3-4"></label>`;
     card.querySelector("button").addEventListener("click", () => card.remove());
     el.groups.appendChild(card);
   }
@@ -79,7 +84,7 @@
     setStatus("Loading point-cloud preview...");
     try {
       await requireCurrentBackend();
-      const result = await post("/api/preview");
+      const result = await post("/preview");
       el.source.value = result.source_case;
       el.output.value = result.output_root;
       if (!Array.isArray(result.static_bodies) || !Array.isArray(result.cases) || result.cases.some(item => !Array.isArray(item.bodies) || item.bodies.some(body => !Array.isArray(body.points)))) {
@@ -112,7 +117,20 @@
   async function createCases() {
     setStatus("Creating case copies...");
     try {
-      const result = await post("/api/create");
+      await requireCurrentBackend();
+      const result = await post("/create");
+      const links = document.getElementById("createdCases");
+      links.replaceChildren();
+      if (integrated) {
+        for (const path of result.created) {
+          const link = document.createElement("a");
+          link.href = "/?case_dir=" + encodeURIComponent(path);
+          link.target = "_blank";
+          link.rel = "noopener";
+          link.textContent = "Open " + path.split(/[\\/]/).pop();
+          links.append(link, document.createElement("br"));
+        }
+      }
       setStatus(`Created ${result.created.length} cases:\n${result.created.join("\n")}`);
     } catch (error) {
       setStatus(error.message || String(error));
@@ -243,7 +261,7 @@
   }
 
   function project(rect, point) {
-    return window.PicarViewportCore.projectPoint(rect, state.bounds, { mode: state.viewMode, angleX: state.angleX, angleY: state.angleY, zoom: state.zoom, panX: state.panX, panY: state.panY }, point[0], point[1], point[2]);
+    return window.PicarViewportCore.projectPoint(rect, state.bounds, { mode: state.viewMode, upAxis: state.upAxis, angleX: state.angleX, angleY: state.angleY, zoom: state.zoom, panX: state.panX, panY: state.panY }, point[0], point[1], point[2]);
   }
 
   function setView(mode) {
@@ -285,5 +303,16 @@
       fit();
     });
   });
+  if (integrated && window.parent !== window) {
+    el.source.value = params.get("case") || "";
+    el.source.readOnly = true;
+    const back = document.getElementById("returnCase");
+    back.hidden = false;
+    back.onclick = () => window.parent.document.getElementById("batchDialog").close();
+    state.upAxis = params.get("up");
+    setView(params.get("view") || "iso");
+    state.angleX = Number(params.get("ax"));
+    state.angleY = Number(params.get("ay"));
+  }
   loadBodies();
 })();

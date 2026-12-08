@@ -3,7 +3,15 @@
   const MAX_DRAWN_PROBES = 6000;
   const DENSE_UNIFORM_RATIO = 1.05;
   const DENSE_SPACING_TOLERANCE = 1e-9;
-  const AMR_COLORS = ["#ab493a", "#37749b", "#75618e", "#9b7936", "#42796b", "#8f526e"];
+  // Rows follow refinement depth. See PALETTE.md when adding a layer.
+  const AMR_PALETTE = [
+    { current: "#ab493a", proposed: "#08745c" },
+    { current: "#a37012", fill: "#37749b", proposed: "#80558d" },
+    { current: "#75618e", proposed: "#946125" },
+    { current: "#9b7936", proposed: "#396985" },
+    { current: "#42796b", proposed: "#934e60" },
+    { current: "#8f526e", proposed: "#576d40" },
+  ];
   const MESH_INPUT_FIELDS = [
     ["scale_ref", "float"], ["Lx", "float"], ["Ly", "float"], ["Lz", "float"],
     ["x_center_dense", "float"], ["y_center_dense", "float"], ["z_center_dense", "float"],
@@ -248,6 +256,19 @@
       button.addEventListener("click", () => selectPanel(button.dataset.panel));
     });
     el.loadCase.addEventListener("click", () => loadCase({ discardAmr: true }));
+    document.getElementById("batchMode").addEventListener("click", () => {
+      const dialog = document.getElementById("batchDialog");
+      const frame = dialog.querySelector("iframe");
+      const source = state.loadedCaseDir;
+      if (!source || state.caseLoading) return;
+      if (frame.dataset.source !== source) {
+        const query = new URLSearchParams({ case: source, view: state.viewMode, up: state.upAxis,
+          ax: state.angleX, ay: state.angleY });
+        frame.src = "/batch/?" + query;
+        frame.dataset.source = source;
+      }
+      dialog.showModal();
+    });
     el.fitView.addEventListener("click", fit);
     el.resetView.addEventListener("click", resetView);
     el.topView.addEventListener("click", topView);
@@ -3243,10 +3264,10 @@
   function drawAmrRegions(ctx, rect) {
     if (!state.amr || !state.amr.layers.length) return;
     state.amr.layers.forEach((layer, layerIndex) => {
-      const color = amrColor(layerIndex);
+      const color = amrColors(layerIndex).current;
       layer.blocks.forEach((block) => {
         const box = amrBlockBox(displayedAmrBlock(block));
-        drawBoxFaces(ctx, rect, box, amrFillColor(color));
+        drawBoxFaces(ctx, rect, box, amrFillColor(amrColors(layerIndex).fill || color));
         drawBoxEdges(ctx, rect, box, color, 1.2);
       });
     });
@@ -3255,9 +3276,13 @@
       drawBoxEdges(ctx, rect, amrBlockBox(selected), "#b4400d", 3);
       ctx.save();
       ctx.setLineDash([6, 4]);
-      for (const box of previewAmrBoxes.values()) {
-        if (box.moved) drawBoxEdges(ctx, rect, amrBlockBox(box.after), "#08745c", 2);
-      }
+      state.amr.layers.forEach((layer, layerIndex) => {
+        const color = amrColors(layerIndex).proposed;
+        for (const block of layer.blocks) {
+          const preview = previewAmrBoxes.get(block.id);
+          if (preview?.moved) drawBoxEdges(ctx, rect, amrBlockBox(preview.after), color, 2);
+        }
+      });
       ctx.restore();
     }
   }
@@ -3273,8 +3298,8 @@
     };
   }
 
-  function amrColor(index) {
-    return AMR_COLORS[index % AMR_COLORS.length];
+  function amrColors(index) {
+    return AMR_PALETTE[index % AMR_PALETTE.length];
   }
 
   function amrFillColor(color) {

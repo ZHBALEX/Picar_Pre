@@ -219,7 +219,7 @@
         result = data;
         const boxes = previewBoxes(data);
         overlay(boxes);
-        status.textContent = boxes.some(b => b.moved) ? "Solid lines show the current grid faces. Dashed green shows the proposed grid faces."
+        status.textContent = boxes.some(b => b.moved) ? "Solid lines show current grid faces. Dashed lines show proposed faces (Layer 1: green, Layer 2: purple)."
           : (data.changed ? "Same generated faces. Apply updates the written AMR settings."
             : "Current grid faces retained within these limits.");
         applyButton.disabled = !data.changed;

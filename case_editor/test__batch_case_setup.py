@@ -15,6 +15,7 @@ from case_editor.batch_case_setup import (
 from case_editor.run_batch_console import BATCH_API_VERSION
 from geometry.unstructure_surface.surface import SurfaceBody, read_surface, write_surface
 from motion.fort import read_frame
+from motion.phase import shift_velocity_cycle
 
 
 def write_test_fort(path: Path, node_count: int, vector: tuple[float, float, float] | list[tuple[float, float, float]]) -> None:
@@ -27,8 +28,56 @@ def write_test_fort(path: Path, node_count: int, vector: tuple[float, float, flo
 
 
 class BatchCaseSetupTests(unittest.TestCase):
-    def test_batch_api_version_identifies_mesh_amr_schema(self):
-        self.assertEqual(BATCH_API_VERSION, "mesh-amr-v7")
+    def test_fractional_phase_with_unequal_steps_and_raw_axis_order(self):
+        with tempfile.TemporaryDirectory() as temp:
+            src, dst = Path(temp) / "fort.41", Path(temp) / "out"
+            with src.open("wb") as stream:
+                for dt, time, vy in [(0.2, 0.2, 1.), (0.3, 0.5, 1.), (0.5, 1., -1.)]:
+                    stream.write(struct.pack("<iddii", 20, dt, time, 1, 20))
+                    stream.write(struct.pack("<i3di", 24, vy, 0., 0., 24))
+            displacement = shift_velocity_cycle(src, 1, 3, 135., "yxz", dst)
+            np.testing.assert_allclose(displacement, [[0, 0.375, 0]])
+            for i, expected_vy in enumerate([0.25, -1., 0.5]):
+                header, v = read_frame(dst, i, 1, "yxz")
+                self.assertEqual(header, read_frame(src, i, 1)[0])
+                np.testing.assert_allclose(v, [[0, expected_vy, 0]])
+
+    def test_phase_before_rotation_and_translation(self):
+        with tempfile.TemporaryDirectory() as temp:
+            source = Path(temp) / "source"
+            source.mkdir()
+            body = SurfaceBody(np.array([[1,0.,0.,0.],[2,1.,0.,0.],[3,0.,1.,0.]]), np.array([[1,1,2,3]]))
+            write_surface(source / "unstruc_surface_in.dat", [body])
+            write_test_fort(source / "fort.41", 3, [(0.,v,0.) for v in (1.,1.,-1.,-1.)])
+            groups = parse_body_groups([{"body_ids":"1", "phase":"180", "rz":"180", "x":"3"}], 1)
+            variant, = create_grouped_cases(source, Path(temp) / "out", groups, steps_per_cycle=4)
+            moved, = read_surface(variant.case_dir / "unstruc_surface_in.dat")
+            center = body.points.mean(axis=0) + [0.,0.01,0.]
+            np.testing.assert_allclose(moved.points, 2 * center - (body.points + [0.,0.02,0.]) + [3.,0.,0.])
+            np.testing.assert_allclose(read_frame(variant.case_dir / "fort.41", 0)[1],
+                                       np.tile([0.,1.,0.], (3,1)), atol=1e-14)
+
+    def test_bad_phase_cycle_leaves_no_partial_cases(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "source"
+            source.mkdir()
+            body = SurfaceBody(np.array([[1,0.,0.,0.],[2,1.,0.,0.],[3,0.,1.,0.]]), np.array([[1,1,2,3]]))
+            write_surface(source / "unstruc_surface_in.dat", [body])
+            groups = parse_body_groups([{"body_ids":"1", "phase":"0,90"}], 1)
+            fort = source / "fort.41"
+            write_test_fort(fort, 3, [(0.,1.,0.)] * 4)
+            for steps, message in [(None, "steps per cycle"), (3, "one 3-step cycle"), (4, "does not close")]:
+                with self.assertRaisesRegex(ValueError, message):
+                    create_grouped_cases(source, root / "out", groups, steps_per_cycle=steps)
+                self.assertEqual(list((root / "out").iterdir()), [])
+            fort.write_bytes(fort.read_bytes()[:-1])
+            with self.assertRaisesRegex(ValueError, "not divisible"):
+                create_grouped_cases(source, root / "out", groups, steps_per_cycle=4)
+            self.assertEqual(list((root / "out").iterdir()), [])
+
+    def test_batch_api_version_identifies_phase_schema(self):
+        self.assertEqual(BATCH_API_VERSION, "phase-v8")
 
     def test_body_range_moves_as_one_rigid_group(self):
         with tempfile.TemporaryDirectory() as temp_dir:

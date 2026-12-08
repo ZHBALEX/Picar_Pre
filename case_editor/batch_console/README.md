@@ -1,7 +1,8 @@
 # Batch Case Setup
 
-This is an isolated workspace for previewing and creating related PICAR case
-variants. It does not replace or add a panel to the main Picar Console.
+Open **Batch setup** in the main Picar Console to derive cases from the saved
+active case. **Return to single case** restores the original panel. Reopening
+Batch for the same case retains the group settings and preview.
 
 ## Launch
 
@@ -21,14 +22,24 @@ Define one or more rigid body groups. A group accepts an inclusive range such as
 `2-4` or a list such as `2,3,4`. All bodies in the group receive the same rigid
 transform for a case. A body cannot belong to two groups.
 
-Each group has six series fields:
+Each group has seven series fields:
 
 - X/Y/Z offsets for translation;
-- RX/RY/RZ Euler angles in degrees.
+- RX/RY/RZ Euler angles in degrees;
+- Phase offset in degrees along each body's own prescribed velocity cycle.
 
 A field may contain one value, which is broadcast to every case, or one comma-
 or space-separated value per case. All non-singleton fields across all groups
 must have the same length.
+
+For a fish represented by several solver bodies, enter the body and its moving
+fins in the same group. Positive phase advances the motion. A 90-degree offset
+starts a quarter cycle ahead. The phase operation requires a single closed
+cycle in each selected fort, using the steps per cycle from the time-control
+`nPeriod` in input.dat or the explicit field. The surface is advanced by
+integrating node velocities. Fractional steps interpolate the node trajectory
+linearly in time. Output velocities reproduce that trajectory on the original
+time grid. Rotation and translation then act on the shifted motion and geometry.
 
 A group also has an optional `AMR blocks` selector. Use:
 

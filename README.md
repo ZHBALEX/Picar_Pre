@@ -98,12 +98,11 @@ The toolkit currently focuses on the solid/body workflow:
 
 ## Batch Case Setup
 
-`batch_console.py` is a separate workspace for producing related case variants
-without changing the active case in the main Picar Console. It copies one source
-case into new directories, previews all variants together, and applies coordinated
-translations or rotations to one or more rigid body groups.
+Open **Batch setup** in Picar Console to preview variants of the saved case
+and create copies with group translations, rotations, and motion phase offsets.
+Use **Return to single case** to resume the original panel.
 
-Launch it from the repository root:
+The standalone entry point is also available:
 
 ```powershell
 python -B batch_console.py path\to\source_case
@@ -118,7 +117,7 @@ server instead of mixing incompatible frontend and backend code.
 
 A body group moves as one assembly. Enter `2-4` or `2,3,4`, for example, when
 three surface bodies are separate solver records but together form one fish.
-Each X/Y/Z or RX/RY/RZ field accepts either:
+Each translation, rotation, or phase offset field accepts either:
 
 - one value, which is broadcast to every generated case; or
 - one comma- or space-separated value per case.

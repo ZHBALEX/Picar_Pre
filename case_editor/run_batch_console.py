@@ -8,14 +8,21 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
-from case_editor.batch_case_setup import create_grouped_cases, flatten_amr_blocks, grouped_preview_payload, parse_body_groups
+from case_editor.batch_case_setup import case_period_steps, create_grouped_cases, flatten_amr_blocks, grouped_preview_payload, parse_body_groups
 from case_editor.run_picar_console import _amr_payload, _dense_box_from_params, _mesh_input_payload, _mesh_payload
 from geometry.unstructure_surface.surface import read_surface
 from mesh.io import read_mesh
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 STATIC_DIR = Path(__file__).resolve().parent / "batch_console"
-BATCH_API_VERSION = "mesh-amr-v7"
+BATCH_API_VERSION = "phase-v8"
+
+
+def asset_path(path: str) -> Path | None:
+    if path in ("shared/viewport_core.js", "shared/grid_renderer.js"):
+        return STATIC_DIR.parent / "console" / Path(path).name
+    target = (STATIC_DIR / path).resolve()
+    return target if STATIC_DIR.resolve() in target.parents else None
 
 
 def source_mesh(source: Path) -> dict[str, object] | None:
@@ -53,14 +60,8 @@ def make_handler(default_case: Path):
                 self._json({"ok": True, "app": "Picar Batch Case Setup", "api_version": BATCH_API_VERSION})
                 return
             path = unquote(request_path).lstrip("/") or "index.html"
-            if path in ("shared/viewport_core.js", "shared/grid_renderer.js"):
-                target = STATIC_DIR.parent / "console" / Path(path).name
-            else:
-                target = (STATIC_DIR / path).resolve()
-                if STATIC_DIR.resolve() not in target.parents:
-                    self.send_error(404)
-                    return
-            if not target.is_file():
+            target = asset_path(path)
+            if target is None or not target.is_file():
                 self.send_error(404)
                 return
             data = target.read_bytes()
@@ -104,6 +105,7 @@ def handle_api(path: str, payload: dict[str, object], default_case: Path) -> dic
         return {
             "source_case": str(source),
             "output_root": str(output),
+            "steps_per_cycle": case_period_steps(source),
             "bodies": [
                 {"body_id": index, "node_count": body.node_count, "fort": f"fort.{fort_start + index - 1}", "has_fort": (source / f"fort.{fort_start + index - 1}").is_file(), "bounds": {"min": body.points.min(axis=0).tolist(), "max": body.points.max(axis=0).tolist()}}
                 for index, body in enumerate(bodies, 1)
@@ -115,15 +117,19 @@ def handle_api(path: str, payload: dict[str, object], default_case: Path) -> dic
         payload.get("groups"), len(bodies),
         available_amr_ids=available_amr_ids, moving_amr_ids=moving_amr_ids,
     )
+    steps_text = str(payload.get("steps_per_cycle") or "").strip()
+    steps = int(steps_text) if steps_text else None
+    if steps is not None and steps <= 0:
+        raise ValueError("Steps per cycle must be positive")
     prefix = str(payload.get("case_prefix") or "case")
     if path == "/api/preview":
         geometry = grouped_preview_payload(
             source, groups, prefix, output, fort_start=fort_start,
-            component_order=component_order, amr=amr,
+            component_order=component_order, steps_per_cycle=steps, amr=amr,
         )
         return {"source_case": str(source), "output_root": str(output), "mesh": mesh, "amr": amr, **geometry}
     if path == "/api/create":
-        return {"created": [str(v.case_dir) for v in create_grouped_cases(source, output, groups, prefix, fort_start=fort_start, component_order=component_order)]}
+        return {"created": [str(v.case_dir) for v in create_grouped_cases(source, output, groups, prefix, fort_start=fort_start, component_order=component_order, steps_per_cycle=steps)]}
     raise ValueError(f"Unknown API route: {path}")
 
 

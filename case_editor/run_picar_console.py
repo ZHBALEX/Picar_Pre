@@ -122,6 +122,9 @@ def make_handler(default_case_dir: Path):
                         "setup_sync": True,
                         "probe_edit": True,
                     })
+                elif path == "/api/batch/health":
+                    from case_editor.run_batch_console import BATCH_API_VERSION
+                    self._send_json({"ok": True, "api_version": BATCH_API_VERSION})
                 elif path == "/api/report":
                     self._send_json(_case_report(_case_dir_from_query(query, default_case_dir)))
                 elif path == "/api/mesh-input":
@@ -152,8 +155,14 @@ def make_handler(default_case_dir: Path):
 
         def _serve_static(self, request_path: str) -> None:
             rel = unquote(request_path).lstrip("/") or "index.html"
-            target = (STATIC_DIR / rel).resolve()
-            if not str(target).startswith(str(STATIC_DIR.resolve())) or not target.exists() or target.is_dir():
+            if rel.startswith("batch/"):
+                from case_editor.run_batch_console import asset_path
+                target = asset_path(rel[6:] or "index.html")
+            else:
+                target = (STATIC_DIR / rel).resolve()
+                if STATIC_DIR.resolve() not in target.parents:
+                    target = None
+            if target is None or not target.is_file():
                 self.send_error(404, "Not found")
                 return
             content_type = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
@@ -196,6 +205,10 @@ def make_handler(default_case_dir: Path):
 
 
 def _handle_post_api(path: str, payload: dict[str, object], default_case_dir: Path) -> dict[str, object]:
+    if path in {"/api/batch/source", "/api/batch/preview", "/api/batch/create"}:
+        from case_editor.run_batch_console import handle_api
+        return {"ok": True, **handle_api(path.replace("/api/batch/", "/api/"), payload, default_case_dir)}
+
     case_dir = _payload_case_dir(payload, default_case_dir)
     if path == "/api/quick-check":
         from case_editor.quick_check import quick_check, figure_png

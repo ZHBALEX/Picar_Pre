@@ -9,6 +9,8 @@ import numpy as np
 
 from geometry.unstructure_surface.surface import SurfaceBody, read_surface, transform_body, transform_points, write_surface
 from motion.fort import rotate_fort_motion
+from case_editor.input_editor import InputDatEditor
+from motion.phase import shift_velocity_cycle
 from motion.project import MotionProject
 
 SURFACE_NAME = "unstruc_surface_in.dat"
@@ -34,6 +36,7 @@ class BodyGroup:
     ry: tuple[float, ...]
     rz: tuple[float, ...]
     amr_block_ids: tuple[int, ...] = ()
+    phase: tuple[float, ...] = (0.,)
 
 
 @dataclass(frozen=True)
@@ -43,6 +46,7 @@ class PositionVariant:
     translations: dict[int, tuple[float, float, float]]
     rotations: dict[int, tuple[float, float, float]]
     amr_translations: dict[int, tuple[float, float, float]]
+    phases: dict[int, float]
 
 
 def parse_offsets(text: str) -> list[float]:
@@ -142,16 +146,16 @@ def parse_body_groups(
             body_ids,
             parse_series(raw.get("x")), parse_series(raw.get("y")), parse_series(raw.get("z")),
             parse_series(raw.get("rx")), parse_series(raw.get("ry")), parse_series(raw.get("rz")),
-            amr_block_ids,
+            amr_block_ids, parse_series(raw.get("phase")),
         )
         if amr_block_ids and _group_has_rotation(group):
             raise ValueError(
                 f"AMR blocks are axis-aligned and can follow translation only; remove rotation from group {format_body_ids(body_ids)} or clear AMR blocks"
             )
         groups.append(group)
-    case_count = max(len(series) for group in groups for series in (group.x, group.y, group.z, group.rx, group.ry, group.rz))
+    case_count = max(len(series) for group in groups for series in (group.x, group.y, group.z, group.rx, group.ry, group.rz, group.phase))
     for group in groups:
-        for axis, series in zip(("X", "Y", "Z", "RX", "RY", "RZ"), (group.x, group.y, group.z, group.rx, group.ry, group.rz)):
+        for axis, series in zip(("X", "Y", "Z", "RX", "RY", "RZ", "Phase"), (group.x, group.y, group.z, group.rx, group.ry, group.rz, group.phase)):
             if len(series) not in {1, case_count}:
                 raise ValueError(f"Group {format_body_ids(group.body_ids)} {axis} has {len(series)} values; expected 1 or {case_count}")
     return groups
@@ -186,6 +190,9 @@ def grouped_case_suffix(groups: list[BodyGroup], index: int) -> str:
         translation = tuple(series[0] if len(series) == 1 else series[index] for series in (group.x, group.y, group.z))
         rotation = tuple(series[0] if len(series) == 1 else series[index] for series in (group.rx, group.ry, group.rz))
         labels = [label for label in (vector_label(translation, ("X", "Y", "Z")), vector_label(rotation, ("RX", "RY", "RZ"))) if label != "BASE"]
+        phase = group.phase[0] if len(group.phase) == 1 else group.phase[index]
+        if phase:
+            labels.append(f"Phase{'P' if phase > 0 else 'M'}{position_value_label(phase)}")
         label = "_".join(labels) or "BASE"
         if len(groups) == 1:
             parts.append(label)
@@ -198,23 +205,25 @@ def plan_grouped_variants(output_root: str | Path, groups: list[BodyGroup], pref
     prefix = prefix.strip() or "case"
     if not re.fullmatch(r"[A-Za-z0-9_-]+", prefix):
         raise ValueError("Case prefix may contain only letters, numbers, underscore, and hyphen")
-    count = max(len(series) for group in groups for series in (group.x, group.y, group.z, group.rx, group.ry, group.rz))
+    count = max(len(series) for group in groups for series in (group.x, group.y, group.z, group.rx, group.ry, group.rz, group.phase))
     root = Path(output_root).expanduser().resolve()
     variants: list[PositionVariant] = []
     for index in range(count):
         translations: dict[int, tuple[float, float, float]] = {}
         rotations: dict[int, tuple[float, float, float]] = {}
         amr_translations: dict[int, tuple[float, float, float]] = {}
+        phases = {}
         for group in groups:
             vector = tuple(series[0] if len(series) == 1 else series[index] for series in (group.x, group.y, group.z))
             rotation = tuple(series[0] if len(series) == 1 else series[index] for series in (group.rx, group.ry, group.rz))
             for body_id in group.body_ids:
                 translations[body_id] = vector
                 rotations[body_id] = rotation
+                phases[body_id] = group.phase[0] if len(group.phase) == 1 else group.phase[index]
             for block_id in group.amr_block_ids:
                 amr_translations[block_id] = vector
         name = f"{prefix}_{grouped_case_suffix(groups, index)}"
-        variants.append(PositionVariant(name, root / name, translations, rotations, amr_translations))
+        variants.append(PositionVariant(name, root / name, translations, rotations, amr_translations, phases))
     names = [variant.name for variant in variants]
     if len(set(names)) != len(names):
         raise ValueError("Two cases have the same position-derived name; remove duplicate position combinations")
@@ -301,9 +310,40 @@ def transform_body_about_pivot(
 def apply_variant_transform(bodies: list[SurfaceBody], variant: PositionVariant, pivots: dict[int, np.ndarray]) -> list[SurfaceBody]:
     return [
         transform_body_about_pivot(body, variant.rotations[index], variant.translations[index], pivots[index])
-        if index in variant.translations else body
+        if any(variant.translations.get(index, ())) or any(variant.rotations.get(index, ())) else body
         for index, body in enumerate(bodies, 1)
     ]
+
+
+def case_period_steps(source: Path) -> int | None:
+    try:
+        value = InputDatEditor.load(source / "input.dat").get_values_after("no_tsteps")[8]
+        steps = int(value)
+    except (FileNotFoundError, ValueError, IndexError):
+        return None
+    return steps if steps > 0 else None
+
+
+def variant_bodies(
+    source: Path, bodies: list[SurfaceBody], variant: PositionVariant, pivots: dict[int, np.ndarray],
+    fort_start: int, component_order: str, steps: int | None, destination: Path | None = None,
+) -> list[SurfaceBody]:
+    """Apply phase before spatial transforms. A destination also receives the shifted forts."""
+    shifted = list(bodies)
+    for body_id, phase in variant.phases.items():
+        if phase % 360 == 0:
+            continue
+        if not steps:
+            raise ValueError("Phase offset requires steps per cycle (input.dat nPeriod or an explicit value)")
+        name = f"fort.{fort_start + body_id - 1}"
+        body = bodies[body_id - 1]
+        nodes = body.nodes.copy()
+        nodes[:, 1:4] += shift_velocity_cycle(
+            source / name, body.node_count, steps, phase, component_order,
+            destination / name if destination else None,
+        )
+        shifted[body_id - 1] = SurfaceBody(nodes, body.elems, bbox=body.bbox)
+    return apply_variant_transform(shifted, variant, pivots)
 
 
 def translate_amr_text(text: str, translations: dict[int, tuple[float, float, float]]) -> str:
@@ -385,6 +425,7 @@ def create_grouped_cases(
     *,
     fort_start: int = 41,
     component_order: str = "xyz",
+    steps_per_cycle: int | None = None,
 ) -> list[PositionVariant]:
     source = Path(source_case).expanduser().resolve()
     if not source.is_dir():
@@ -402,7 +443,7 @@ def create_grouped_cases(
     pivots, _pivot_reports = motion_rotation_pivots(
         source, bodies, groups, fort_start=fort_start, component_order=component_order
     )
-    outputs = [(variant, apply_variant_transform(bodies, variant, pivots)) for variant in variants]
+    steps = steps_per_cycle or case_period_steps(source)
     amr_path = source / AMR_NAME
     if any(variant.amr_translations for variant in variants) and not amr_path.is_file():
         raise FileNotFoundError(f"AMR follow requested but file not found: {amr_path}")
@@ -410,10 +451,13 @@ def create_grouped_cases(
     root.mkdir(parents=True, exist_ok=True)
     created: list[Path] = []
     try:
-        for variant, moved_bodies in outputs:
-            shutil.copytree(source, variant.case_dir)
+        for variant in variants:
+            variant.case_dir.mkdir()
             created.append(variant.case_dir)
-            write_surface(variant.case_dir / SURFACE_NAME, moved_bodies)
+            shutil.copytree(source, variant.case_dir, dirs_exist_ok=True)
+            moved_bodies = variant_bodies(source, bodies, variant, pivots, fort_start, component_order, steps, variant.case_dir)
+            if any(moved is not original for moved, original in zip(moved_bodies, bodies)):
+                write_surface(variant.case_dir / SURFACE_NAME, moved_bodies)
             if variant.amr_translations:
                 (variant.case_dir / AMR_NAME).write_text(
                     translate_amr_text(amr_text, variant.amr_translations), encoding="utf-8"
@@ -513,6 +557,7 @@ def grouped_preview_payload(
     *,
     fort_start: int = 41,
     component_order: str = "xyz",
+    steps_per_cycle: int | None = None,
     amr: dict[str, object] | None = None,
 ) -> dict[str, object]:
     source = Path(source_case).expanduser().resolve()
@@ -523,20 +568,17 @@ def grouped_preview_payload(
     )
     changed_ids = {
         body_id for variant in variants for body_id in variant.translations
-        if any(abs(value) > 1e-14 for value in variant.translations[body_id] + variant.rotations[body_id])
+        if variant.phases[body_id] % 360 or any(abs(value) > 1e-14 for value in variant.translations[body_id] + variant.rotations[body_id])
     }
     static = [{"body_id": index, **body_points_payload(body)} for index, body in enumerate(bodies, 1) if index not in changed_ids]
     all_amr_blocks = flatten_amr_blocks(amr)
     changed_amr_ids = {block_id for variant in variants for block_id in variant.amr_translations}
     static_amr = [block for block in all_amr_blocks if int(block["id"]) not in changed_amr_ids]
     cases = []
+    steps = steps_per_cycle or case_period_steps(source)
     for variant in variants:
-        case_bodies = []
-        for body_id in sorted(changed_ids):
-            moved = transform_body_about_pivot(
-                bodies[body_id - 1], variant.rotations[body_id], variant.translations[body_id], pivots[body_id]
-            )
-            case_bodies.append({"body_id": body_id, **body_points_payload(moved)})
+        moved = variant_bodies(source, bodies, variant, pivots, fort_start, component_order, steps)
+        case_bodies = [{"body_id": i, **body_points_payload(moved[i - 1])} for i in sorted(changed_ids)]
         cases.append({
             "name": variant.name,
             "path": str(variant.case_dir),
