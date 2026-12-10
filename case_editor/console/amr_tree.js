@@ -391,7 +391,7 @@
       const all = amr ? entries(amr) : [];
       function add(parent) {
         if (!formValid()) return;
-        if (!amr) amr = { resize: Number(document.getElementById("amrResize")?.value || 0), layers: [] };
+        if (!amr) amr = { resize: Number(document.getElementById("amrResize")?.value ?? 1), layers: [] };
         selected = addBlock(amr, parent, getBounds?.());
         notify(`[data-amr-id="${selected.id}"]`);
       }

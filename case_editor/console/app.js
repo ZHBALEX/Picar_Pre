@@ -208,7 +208,7 @@
       case_dir: state.loadedCaseDir, amr: state.amr, block_id, axes, min_clearance, scope,
     }),
     apply(draft, id) {
-      markAmrEdited(normalizeAmr(draft));
+      markAmrEdited(normalizeAmr({ ...draft, resize: 1 }));
       renderAmrPanel(id);
       setStatus("Optimization applied to the AMR draft. Use Save AMR to write it.");
     },
@@ -357,6 +357,7 @@
     });
     document.getElementById("reloadAmr").addEventListener("click", reloadAmr);
     el.saveAmr.addEventListener("click", saveAmr);
+    document.getElementById("resizeReadyAmr").onclick = fitAmrResize;
     el.generateProbes.addEventListener("click", generateProbePreview);
     el.probeEditType.addEventListener("change", () => {
       stopProbeEditing();
@@ -925,6 +926,7 @@
     el.amrList.inert = locked;
     el.amrResize.disabled = locked;
     el.saveAmr.disabled = locked || !state.amrDirty || changedOnDisk;
+    document.getElementById("resizeReadyAmr").disabled = locked || changedOnDisk || !state.amr;
     document.getElementById("reloadAmr").disabled = !activeCase || busy;
     el.loadCase.disabled = busy;
     el.copyAmr.disabled = el.removeAmr.disabled = locked || state.amrDirty;
@@ -939,7 +941,7 @@
   }
 
   function renderAmrPanel(selectedId) {
-    el.amrResize.value = String(state.amr?.resize ?? 0);
+    el.amrResize.value = String(state.amr?.resize ?? 1);
     amrTree.render(state.amr, selectedId);
     updateAmrActions();
   }
@@ -974,6 +976,32 @@
       state.amrRequest = "";
       updateAmrActions();
       updateBodyActions();
+    }
+  }
+
+  async function fitAmrResize() {
+    if (!amrTree.valid()) return;
+    const caseDir = state.loadedCaseDir;
+    state.amrRequest = "Checking resize 1…";
+    updateAmrActions();
+    try {
+      const result = await postJson("/api/amr/resize-ready", { case_dir: caseDir, amr: { ...state.amr, resize: 1 } });
+      if (state.loadedCaseDir !== caseDir) return;
+      const changed = state.amr.resize !== result.amr.resize || result.amr.layers.some((layer, i) => layer.blocks.some((block, j) => {
+        const old = state.amr.layers[i].blocks[j];
+        return block.start.some((v, k) => v !== old.start[k] || block.end[k] !== old.end[k]);
+      }));
+      if (changed) {
+        markAmrEdited(normalizeAmr(result.amr));
+        renderAmrPanel(state.selectedAmrBlock?.id);
+      }
+      setStatus(changed ? "Resize 1 checked and applied to the draft. Review and save AMR." :
+        "Resize 1 startup bounds fit on the current grid.");
+    } catch (err) {
+      setStatus(cleanErrorMessage(err));
+    } finally {
+      state.amrRequest = "";
+      updateAmrActions();
     }
   }
 
@@ -2954,7 +2982,7 @@
       ...amr,
       ok: amr && amr.ok !== false,
       path: amr && amr.path ? String(amr.path) : "",
-      resize: Math.trunc(Number(amr && amr.resize) || 0),
+      resize: Math.trunc(Number(amr?.resize ?? 1)),
       layers: rawLayers.map((layer, layerIndex) => ({
         layer: Math.trunc(Number(layer.layer) || layerIndex + 1),
         blocks: Array.isArray(layer.blocks) ? layer.blocks.map((block) => ({

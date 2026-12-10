@@ -262,6 +262,9 @@ def _handle_post_api(path: str, payload: dict[str, object], default_case_dir: Pa
                                     dense_box, payload.get("min_clearance", 1),
                                     scope=payload.get("scope", "selected"), source_text=source_text)
         return {**result, "ok": True, "dense_box": dense_box, "dense_source": mesh_input["source"]}
+    if path == "/api/amr/resize-ready":
+        from case_editor.amr_resize import resize_ready
+        return {"ok": True, "amr": resize_ready(payload["amr"], case_dir, repair=True)}
     if path == "/api/amr/parse":
         text = payload.get("text")
         if not isinstance(text, str):

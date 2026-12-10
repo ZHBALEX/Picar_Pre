@@ -13,7 +13,7 @@ from tempfile import NamedTemporaryFile
 _HEADER = re.compile(r"^\ufeff?\s*=*\s*AMR\s+Layer\s+(\d+)\b", re.I)
 _RESIZE = re.compile(r"\bAMR[_ ]RESIZE\b", re.I)
 _DEFAULT_PREAMBLE = (
-    "0               AMR_RESIZE (0 do not resize, 1 use the closest multigrid-able size, "
+    "1               AMR_RESIZE (0 do not resize, 1 use the closest multigrid-able size, "
     "2 use a larger multigrid-able size)\n\n"
     "Block ID | Parent Block\t| Point_start \tPoint_end|AMR_moving\n"
 )
@@ -225,7 +225,7 @@ def duplicate_amr_blocks(text, selected, offset):
 def format_amr_payload(payload, source_text=None):
     _validate(payload)
     doc = _Document(source_text if source_text is not None else _DEFAULT_PREAMBLE)
-    resize = _int(payload.get("resize", 0))
+    resize = _int(payload.get("resize", 1))
     preamble_end = doc.layers[0].header if doc.layers else len(doc.lines)
     output = doc.lines[:preamble_end]
     if doc.resize is not None:
@@ -297,6 +297,12 @@ def save_amr(path: Path, payload):
     if text is None and raw is not None:
         text = raw.decode("utf-8", errors="surrogateescape")
     data = format_amr_payload(payload, text).encode("utf-8", errors="surrogateescape")
+    written = parse_amr_text(data.decode("utf-8", errors="surrogateescape"))
+    if written["resize"] == 1 and written["layers"] and all(
+        (path.parent / name).is_file() for name in ("xgrid.dat", "ygrid.dat")
+    ):
+        from case_editor.amr_resize import resize_ready
+        resize_ready(written, path.parent)
     if data == raw:
         return
     path.parent.mkdir(parents=True, exist_ok=True)
